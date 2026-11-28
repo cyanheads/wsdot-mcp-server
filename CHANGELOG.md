@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.7.0](changelog/0.7.x/0.7.0.md) — 2026-11-27 · ⚠️ Breaking
+
+Distinguish airport camera list positions, ferry space estimates, and toll payment methods in WSDOT results.
+
 ## [0.6.0](changelog/0.6.x/0.6.0.md) — 2026-11-12
 
 Adds wsdot_get_ferry_fares and a Pacific local time beside every ferry time. Paged tools end a page only at limit, and an over-maximum limit is clamped with a notice. Cameras gain owner and title milepost. Fixes post-midnight remaining sailings, route filtering, alert text, and ferry call deadlines.
