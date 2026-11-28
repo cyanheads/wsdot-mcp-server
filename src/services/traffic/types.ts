@@ -255,7 +255,7 @@ export interface Camera {
   imageWidth?: number;
   latitude?: number;
   longitude?: number;
-  /** `CameraLocation.MilePost`, a whole number in the feed. */
+  /** Whole-number feed milepost. Omitted when the feed uses this field for an airport list position. */
   milePost?: number;
   owner?: string;
   ownerUrl?: string;

@@ -1,6 +1,6 @@
 # wsdot-mcp-server - Directory Structure
 
-Generated on: 2026-11-12 13:10:33
+Generated on: 2026-11-28 00:45:08
 
 ```text
 wsdot-mcp-server/
@@ -236,6 +236,7 @@ wsdot-mcp-server/
 │       ├── local-time.test.ts
 │       ├── markdown-parity.test.ts
 │       ├── paging.test.ts
+│       ├── toll-wire.test.ts
 │       ├── traffic-filters-upstream.test.ts
 │       ├── traffic-paging.test.ts
 │       └── traffic-tools.test.ts

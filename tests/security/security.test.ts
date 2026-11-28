@@ -64,7 +64,6 @@ import { getTravelTimes } from '@/mcp-server/tools/definitions/get-travel-times.
 import { getVesselLocations } from '@/mcp-server/tools/definitions/get-vessel-locations.tool.js';
 import { searchAlerts } from '@/mcp-server/tools/definitions/search-alerts.tool.js';
 import { searchCameras } from '@/mcp-server/tools/definitions/search-cameras.tool.js';
-import { FerryApiService } from '@/services/ferry/ferry-service.js';
 import { htmlToText } from '@/services/html-text.js';
 import { assertUpstreamJson, redactUrl } from '@/services/wsdot-http.js';
 import { formattedText, markdownText, nth, rejection } from '../helpers/assertions.js';
@@ -253,7 +252,10 @@ describe('Injection attempts — payloads stay inert on both response paths', ()
 
   for (const injection of INJECTION_STRINGS) {
     it(`searchAlerts renders ${JSON.stringify(injection)} as literal text in both surfaces`, async () => {
-      mockTrafficService.searchAlerts.mockResolvedValue([alertCarrying(injection)]);
+      mockTrafficService.searchAlerts.mockResolvedValue({
+        alerts: [alertCarrying(injection)],
+        feedCategories: [],
+      });
       const ctx = createMockContext({ errors: searchAlerts.errors });
       // Parse must succeed — Zod accepts any string for stateRoute.
       const input = searchAlerts.input.parse({ stateRoute: injection });
@@ -290,9 +292,10 @@ describe('Injection attempts — payloads stay inert on both response paths', ()
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the literal payload under test — resolving it is the failure this asserts against
     const template = '${process.env.WSDOT_ACCESS_CODE}';
     const expression = '{{7*7}}';
-    mockTrafficService.searchAlerts.mockResolvedValue([
-      alertCarrying([template, expression].join(' ')),
-    ]);
+    mockTrafficService.searchAlerts.mockResolvedValue({
+      alerts: [alertCarrying([template, expression].join(' '))],
+      feedCategories: [],
+    });
     const ctx = createMockContext({ errors: searchAlerts.errors });
     const result = await searchAlerts.handler(searchAlerts.input.parse({}), ctx);
     const text = formattedText(searchAlerts.format!(result));
@@ -308,14 +311,16 @@ describe('Injection attempts — payloads stay inert on both response paths', ()
 
   it('searchCameras forwards an injection filter verbatim and returns the served rows', async () => {
     const injection = "'; DROP TABLE cameras; --";
-    mockTrafficService.searchCameras.mockResolvedValue([
-      {
-        cameraId: 1001,
-        title: 'I-90 at Snoqualmie Pass',
-        imageUrl: 'https://images.wsdot.wa.gov/nc/090vc12345.jpg',
-        opRouteAbbrev: [],
-      },
-    ]);
+    mockTrafficService.searchCameras.mockResolvedValue({
+      cameras: [
+        {
+          cameraId: 1001,
+          title: 'I-90 at Snoqualmie Pass',
+          imageUrl: 'https://images.wsdot.wa.gov/nc/090vc12345.jpg',
+          opRouteAbbrev: [],
+        },
+      ],
+    });
     const ctx = createMockContext({ errors: searchCameras.errors });
     const input = searchCameras.input.parse({ stateRoute: injection });
     const result = await searchCameras.handler(input, ctx);
@@ -333,7 +338,7 @@ describe('Injection attempts — payloads stay inert on both response paths', ()
 
     for (const injection of INJECTION_STRINGS) {
       it(`${JSON.stringify(injection)} matches no served camera and stays inert`, async () => {
-        mockTrafficService.searchCameras.mockResolvedValue(served);
+        mockTrafficService.searchCameras.mockResolvedValue({ cameras: served });
         const ctx = createMockContext({ errors: searchCameras.errors });
         const input = searchCameras.input.parse({ titleContains: injection });
         const result = await searchCameras.handler(input, ctx);
@@ -404,17 +409,23 @@ describe('Injection attempts — payloads stay inert on both response paths', ()
     checkOutputForSecrets(text);
   });
 
-  it('getFerryRoutes normalizes an injection tripDate before it reaches the upstream call', async () => {
-    // The upstream request path is built from a date, so the raw argument must never reach it:
-    // the handler hands the service what FerryApiService.toFerryDate produced, nothing else.
-    const injection = '../../../etc/passwd';
+  it('getFerryRoutes rejects a malformed tripDate before calling the service', async () => {
+    const result = await runToolContract(getFerryRoutes, { tripDate: '../../../etc/passwd' });
+    expect(result.structuredContent).toMatchObject({
+      error: { data: { reason: 'invalid_arguments' } },
+    });
+    expect(mockFerryService.getRoutes).not.toHaveBeenCalled();
+    checkOutputForSecrets(result);
+  });
+
+  it('getFerryRoutes forwards only the normalized service date when the input has a suffix', async () => {
+    const tripDate = '2026-05-23/extra';
     mockFerryService.getRoutes.mockResolvedValue([]);
     const ctx = createMockContext({ errors: getFerryRoutes.errors });
-    const input = getFerryRoutes.input.parse({ tripDate: injection });
+    const input = getFerryRoutes.input.parse({ tripDate });
     const result = await getFerryRoutes.handler(input, ctx);
     const [forwarded] = nth(mockFerryService.getRoutes.mock.calls);
-    expect(forwarded).toBe(FerryApiService.toFerryDate(injection));
-    expect(forwarded).not.toBe(injection);
+    expect(forwarded).toBe('2026-05-23');
     checkOutputForSecrets(result);
   });
 });
@@ -475,7 +486,10 @@ describe('Oversized inputs — free-text filters are capped at the schema', () =
 
   it('searchAlerts: a maximum-length stateRoute reaches the service whole', async () => {
     const longest = 'A'.repeat(MAX);
-    mockTrafficService.searchAlerts.mockResolvedValue([{ alertId: 1, headlineDescription: 'A' }]);
+    mockTrafficService.searchAlerts.mockResolvedValue({
+      alerts: [{ alertId: 1, headlineDescription: 'A' }],
+      feedCategories: [],
+    });
     const ctx = createMockContext({ errors: searchAlerts.errors });
     const result = await searchAlerts.handler(
       searchAlerts.input.parse({ stateRoute: longest }),
@@ -489,7 +503,9 @@ describe('Oversized inputs — free-text filters are capped at the schema', () =
   });
 
   it('searchCameras: a maximum-length titleContains still matches on its tokens', async () => {
-    mockTrafficService.searchCameras.mockResolvedValue([{ cameraId: 1, title: 'Cam' }]);
+    mockTrafficService.searchCameras.mockResolvedValue({
+      cameras: [{ cameraId: 1, title: 'Cam' }],
+    });
     const result = await searchCameras.handler(
       searchCameras.input.parse({ titleContains: 'C '.repeat(MAX / 2) }),
       createMockContext({ errors: searchCameras.errors }),
@@ -521,7 +537,7 @@ describe('API key non-leak — output does not expose access code or secrets', (
 
   it('searchAlerts output contains no secret patterns', async () => {
     const alert = { alertId: 101, headlineDescription: 'I-90 Lane Closure' };
-    mockTrafficService.searchAlerts.mockResolvedValue([alert]);
+    mockTrafficService.searchAlerts.mockResolvedValue({ alerts: [alert], feedCategories: [] });
     const ctx = createMockContext({ errors: searchAlerts.errors });
     const input = searchAlerts.input.parse({});
     const result = await searchAlerts.handler(input, ctx);
@@ -575,7 +591,7 @@ describe('API key non-leak — output does not expose access code or secrets', (
       imageUrl: 'https://images.wsdot.wa.gov/nc/090vc12345.jpg',
       opRouteAbbrev: [],
     };
-    mockTrafficService.searchCameras.mockResolvedValue([camera]);
+    mockTrafficService.searchCameras.mockResolvedValue({ cameras: [camera] });
     const ctx = createMockContext({ errors: searchCameras.errors });
     const input = searchCameras.input.parse({});
     const result = await searchCameras.handler(input, ctx);
@@ -712,9 +728,10 @@ describe('API key non-leak — thrown upstream errors carry no credential', () =
 describe('Unicode and encoding edge cases', () => {
   it('searchAlerts: a unicode stateRoute reaches the service without re-encoding', async () => {
     const unicode = '日本語テスト';
-    mockTrafficService.searchAlerts.mockResolvedValue([
-      { alertId: 1, headlineDescription: '日本語' },
-    ]);
+    mockTrafficService.searchAlerts.mockResolvedValue({
+      alerts: [{ alertId: 1, headlineDescription: '日本語' }],
+      feedCategories: [],
+    });
     const ctx = createMockContext({ errors: searchAlerts.errors });
     const input = searchAlerts.input.parse({ stateRoute: unicode });
     const result = await searchAlerts.handler(input, ctx);

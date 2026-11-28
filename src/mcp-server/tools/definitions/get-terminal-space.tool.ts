@@ -1,5 +1,5 @@
 /**
- * @fileoverview Tool to fetch real-time vehicle space availability at WSF ferry terminals.
+ * @fileoverview Tool to fetch reported vehicle space availability at WSF ferry terminals.
  * @module mcp-server/tools/definitions/get-terminal-space.tool
  */
 
@@ -32,7 +32,7 @@ const LIMIT: PageLimitSpec = {
 
 export const getTerminalSpace = tool('wsdot_get_terminal_space', {
   title: 'Get Terminal Space',
-  description: `Returns real-time drive-up and reservable vehicle space available at WSF terminals for upcoming sailings. Use for "will I make the ferry?" or "how full is the next sailing?" questions. WSF publishes space for select terminals only, and at times for none: a terminal missing from the result has unconfirmed space, not a wrong ID — wsdot_get_ferry_schedule and wsdot_get_ferry_alerts still show its sailings. Optionally filter to a specific terminal by ID (use wsdot_get_ferry_terminals for the ID). driveUpSpaceCount is the key field — zero means the drive-up lane is full. Destinations are arrivingTerminalIds, not the itineraryLabel string: a sailing can serve several terminals, and those IDs are what wsdot_get_ferry_schedule accepts. Results are paged by terminal (default ${LIMIT.defaultLimit}, at most ${LIMIT.maxLimit} per page): offset/limit select whole terminals and totalCount counts matching terminals, not sailings — every sailing of a returned terminal is included, so page size varies with how many departures each terminal carries.`,
+  description: `Returns reported drive-up and reservable vehicle space at WSF terminals for upcoming sailings. Use for "will I make the ferry?" or "how full is the next sailing?" questions. Where isNoFareCollected is true, driveUpSpaceCount is a reservation-based estimate and zero means the estimate is zero. Where WSF reports real-time drive-up space, zero means the drive-up lane is full. WSF publishes space for select terminals only, and at times for none: a terminal missing from the result has unconfirmed space, not a wrong ID — wsdot_get_ferry_schedule and wsdot_get_ferry_alerts still show its sailings. Optionally filter to a specific terminal by ID (use wsdot_get_ferry_terminals for the ID). Destinations are arrivingTerminalIds, not the itineraryLabel string: a sailing can serve several terminals, and those IDs are what wsdot_get_ferry_schedule accepts. Results are paged by terminal (default ${LIMIT.defaultLimit}, at most ${LIMIT.maxLimit} per page): offset/limit select whole terminals and totalCount counts matching terminals, not sailings — every sailing of a returned terminal is included, so page size varies with how many departures each terminal carries.`,
   annotations: { readOnlyHint: true },
   input: z.object({
     departingTerminalId: z
@@ -58,6 +58,18 @@ export const getTerminalSpace = tool('wsdot_get_terminal_space', {
           .object({
             terminalId: z.number().optional().describe('Terminal numeric ID.'),
             terminalName: z.string().optional().describe('Terminal name.'),
+            isNoFareCollected: z
+              .boolean()
+              .optional()
+              .describe(
+                'Whether WSF flags this terminal as collecting no fare. When true, drive-up counts are reservation-based estimates.',
+              ),
+            noFareCollectedMessage: z
+              .string()
+              .optional()
+              .describe(
+                "WSF's explanation of how it estimates drive-up space at this terminal, as plain text.",
+              ),
             departingSpaces: z
               .array(
                 z
@@ -105,7 +117,7 @@ export const getTerminalSpace = tool('wsdot_get_terminal_space', {
                       .number()
                       .optional()
                       .describe(
-                        'Available drive-up vehicle spaces. Zero means full — oversubscribed sailings report a negative count upstream and are floored to zero here, so this value is never negative.',
+                        'Reported available drive-up vehicle spaces. When the terminal has isNoFareCollected: true, this is a reservation-based estimate and zero is an estimate. For real-time counts, zero means full. Negative upstream values are floored to zero.',
                       ),
                     reservableSpaceCount: z
                       .number()
@@ -246,6 +258,14 @@ export const getTerminalSpace = tool('wsdot_get_terminal_space', {
     for (const t of result.terminals) {
       const tId = t.terminalId != null ? ` (ID: ${t.terminalId})` : '';
       lines.push(`### ${escapeMarkdownInline(t.terminalName ?? 'Terminal')}${tId}`);
+      if (t.isNoFareCollected === true) {
+        lines.push('Drive-up counts are reservation-based estimates (isNoFareCollected: true).');
+      } else if (t.isNoFareCollected === false) {
+        lines.push('isNoFareCollected: false');
+      }
+      if (t.noFareCollectedMessage) {
+        lines.push(escapeMarkdownInline(t.noFareCollectedMessage));
+      }
       if (t.departingSpaces.length === 0) {
         lines.push('No upcoming sailings.');
       } else {
@@ -286,7 +306,7 @@ export const getTerminalSpace = tool('wsdot_get_terminal_space', {
             );
           }
           if (s.driveUpSpaceCount != null) {
-            const full = s.driveUpSpaceCount <= 0 ? ' (FULL)' : '';
+            const full = s.driveUpSpaceCount <= 0 && t.isNoFareCollected !== true ? ' (FULL)' : '';
             lines.push(
               `  Drive-up: ${s.driveUpSpaceCount}${s.maxSpaceCount != null ? `/${s.maxSpaceCount}` : ''} spaces${full}`,
             );

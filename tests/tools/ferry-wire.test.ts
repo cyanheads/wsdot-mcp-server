@@ -7,15 +7,18 @@
  * @module tests/tools/ferry-wire.test
  */
 
+import { z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { createFetchMock, runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
 vi.mock('@/config/server-config.js', () => ({
+  clampLimitsEnabled: () => true,
   getServerConfig: () => ({ accessCode: 'test-access-code' }),
 }));
 
 import { getFerryAlerts } from '@/mcp-server/tools/definitions/get-ferry-alerts.tool.js';
+import { getFerryFares } from '@/mcp-server/tools/definitions/get-ferry-fares.tool.js';
 import { getFerryRoutes } from '@/mcp-server/tools/definitions/get-ferry-routes.tool.js';
 import { getFerrySchedule } from '@/mcp-server/tools/definitions/get-ferry-schedule.tool.js';
 import { getFerryTerminals } from '@/mcp-server/tools/definitions/get-ferry-terminals.tool.js';
@@ -464,25 +467,132 @@ describe('wsdot_get_ferry_terminals on the wire — coordinates', () => {
       once: true,
       respond: Response.json(UNREGISTERED_CODE, { status: 400 }),
     });
-    const rejected = wireError(await runToolContract(getFerryTerminals, {}));
-    expect(rejected.data).toMatchObject({
+    const rejected = await runToolContract(getFerryTerminals, {});
+    expect(wireError(rejected).data).toMatchObject({
       reason: 'invalid_access_code',
+      retryable: false,
       url: `${API}/Terminals/rest/terminallocations`,
       recovery: { hint: expect.stringContaining('WSDOT_ACCESS_CODE') },
     });
+    expect(wireText(rejected)).toContain('(reason invalid_access_code · not retryable)');
 
     http.route({ match: LOCATIONS, respond: new Response('Bad Request', { status: 400 }) });
-    const outage = wireError(await runToolContract(getFerryTerminals, {}));
-    expect(outage.data).toMatchObject({
+    const outage = await runToolContract(getFerryTerminals, {});
+    expect(wireError(outage).data).toMatchObject({
       reason: 'api_unavailable',
+      retryable: false,
       recovery: { hint: expect.stringContaining('Retry in 30 seconds') },
     });
+    expect(wireText(outage)).toContain('(reason api_unavailable · not retryable)');
   });
 });
 
 // ---------------------------------------------------------------------------
 // #40 — a date WSF has no schedule for is an input error, not an outage or a bad pair
 // ---------------------------------------------------------------------------
+
+describe('ferry tripDate input on the wire', () => {
+  const pair = { departingTerminalId: 7, arrivingTerminalId: 3 };
+  const lookups = [
+    {
+      tool: getFerryRoutes,
+      call: (tripDate?: string) => runToolContract(getFerryRoutes, { tripDate }),
+    },
+    {
+      tool: getFerrySchedule,
+      call: (tripDate?: string) => runToolContract(getFerrySchedule, { ...pair, tripDate }),
+    },
+    {
+      tool: getFerryFares,
+      call: (tripDate?: string) => runToolContract(getFerryFares, { ...pair, tripDate }),
+    },
+  ];
+
+  it.each([
+    undefined,
+    '',
+    '\u00a0\n\t',
+    ' 2026-09-25 ',
+    '2026-09-25T21:00:00-07:00',
+    '2026-09-25suffix',
+  ])('queries the same Pacific service date for compatible input %j', async (tripDate) => {
+    vi.useFakeTimers({ now: new Date('2026-09-26T02:00:00Z') });
+    try {
+      http.route(
+        {
+          match: /\/Schedule\/rest\/routes\/2026-09-25\?/,
+          respond: Response.json(TRIP_DATE_REJECTION),
+        },
+        {
+          match: /\/Schedule\/rest\/scheduletoday\/7\/3\/false\?/,
+          respond: Response.json(TRIP_DATE_REJECTION),
+        },
+        {
+          match: /\/Fares\/rest\/farelineitems\/2026-09-25\/7\/3\/false\?/,
+          respond: Response.json(TRIP_DATE_REJECTION),
+        },
+        { match: /\/Fares\/rest\/terminalcombo\/2026-09-25\/7\/3\?/, respond: Response.json(null) },
+      );
+      for (const { call } of lookups) {
+        const pending = call(tripDate);
+        await vi.runAllTimersAsync();
+        expect(wireError(await pending).data).toMatchObject({
+          reason: 'invalid_date',
+          status: 200,
+        });
+      }
+      expect(requestedPaths()).toEqual([
+        '/Schedule/rest/routes/2026-09-25',
+        '/Schedule/rest/scheduletoday/7/3/false',
+        '/Fares/rest/farelineitems/2026-09-25/7/3/false',
+        '/Fares/rest/terminalcombo/2026-09-25/7/3',
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(lookups)('$tool.name advertises the legacy-compatible date shape', ({ tool }) => {
+    expect(z.toJSONSchema(tool.input, { io: 'input' }).properties?.tripDate).toMatchObject({
+      type: 'string',
+      pattern: '^\\s*(\\d{4}-\\d{2}-\\d{2}[\\s\\S]*)?$',
+    });
+  });
+
+  it.each(lookups)('$tool.name rejects malformed dates at the input schema', async ({ call }) => {
+    for (const tripDate of ['tomorrow', '11/16/2026']) {
+      const result = await call(tripDate);
+      expect(wireError(result)).toMatchObject({
+        code: JsonRpcErrorCode.InvalidParams,
+        data: {
+          reason: 'invalid_arguments',
+          recovery: { hint: expect.stringContaining('YYYY-MM-DD') },
+        },
+      });
+      expect(wireText(result)).toContain('tripDate: Expected a YYYY-MM-DD date');
+    }
+    expect(http.calls).toHaveLength(0);
+  });
+
+  it.each(lookups)(
+    '$tool.name explains a shaped but impossible calendar date',
+    async ({ call }) => {
+      const result = await call('2026-02-30');
+      expect(wireError(result)).toMatchObject({
+        code: JsonRpcErrorCode.ValidationError,
+        message: expect.stringContaining('Not a real calendar date'),
+        data: {
+          reason: 'invalid_date',
+          retryable: false,
+          recovery: { hint: expect.stringContaining('YYYY-MM-DD') },
+        },
+      });
+      expect(wireText(result)).toContain('Not a real calendar date');
+      expect(wireText(result)).toContain('Recovery: Use a YYYY-MM-DD date');
+      expect(http.calls).toHaveLength(0);
+    },
+  );
+});
 
 describe('ferry dates without a published schedule, on the wire', () => {
   const PAST_REJECTION = {
@@ -537,9 +647,9 @@ describe('ferry dates without a published schedule, on the wire', () => {
   );
 
   it.each([getFerryRoutes, getFerrySchedule])(
-    '$name rejects a malformed tripDate locally as non-retryable invalid_date',
+    '$name rejects an impossible tripDate locally as non-retryable invalid_date',
     async (definition) => {
-      const input = { departingTerminalId: 7, arrivingTerminalId: 3, tripDate: '06/08/2026' };
+      const input = { departingTerminalId: 7, arrivingTerminalId: 3, tripDate: '2026-02-30' };
       const result =
         definition === getFerryRoutes
           ? await runToolContract(getFerryRoutes, { tripDate: input.tripDate })
@@ -972,6 +1082,146 @@ describe('wsdot_get_terminal_space on the wire — an empty page names its cause
       reason: 'api_unavailable',
       recovery: { hint: expect.stringContaining('Retry in 30 seconds') },
     });
+  });
+
+  it('keeps all nested departures and arrival rows on a one-terminal page', async () => {
+    http.route({
+      match: SPACE,
+      respond: Response.json([
+        { TerminalID: 1, TerminalName: 'Anacortes' },
+        {
+          TerminalID: 10,
+          TerminalName: 'Friday Harbor',
+          DepartingSpaces: [
+            { SpaceForArrivalTerminals: [{ DriveUpSpaceCount: 10 }, { DriveUpSpaceCount: -2 }] },
+            { SpaceForArrivalTerminals: [{ DriveUpSpaceCount: 15 }] },
+          ],
+        },
+        { TerminalID: 15, TerminalName: 'Orcas Island' },
+      ]),
+    });
+    const result = await call({ offset: 1, limit: 1 });
+    expect(result.structuredContent).toMatchObject({
+      totalCount: 3,
+      hasMore: true,
+      nextOffset: 2,
+      terminals: [
+        {
+          terminalId: 10,
+          departingSpaces: [
+            { driveUpSpaceCount: 10 },
+            { driveUpSpaceCount: 0 },
+            { driveUpSpaceCount: 15 },
+          ],
+        },
+      ],
+    });
+    expect(wireText(result)).toContain('Drive-up: 0 spaces');
+    expect(wireText(result)).not.toContain('Orcas Island');
+  });
+
+  it('keeps sparse fare flags and normalized messages on the terminal page that owns them', async () => {
+    http.route({
+      match: SPACE,
+      respond: Response.json([
+        { TerminalID: 1, TerminalName: 'Anacortes', IsNoFareCollected: null },
+        {
+          TerminalID: 10,
+          TerminalName: 'Friday Harbor',
+          IsNoFareCollected: true,
+          NoFareCollectedMsg:
+            '<strong>Approximate spaces</strong><br><em>Based on reservations &amp; availability.</em>',
+          DepartingSpaces: [
+            { MaxSpaceCount: 139, SpaceForArrivalTerminals: [{ DriveUpSpaceCount: -2 }] },
+          ],
+        },
+        {
+          TerminalID: 15,
+          TerminalName: 'Orcas Island',
+          IsNoFareCollected: true,
+          NoFareCollectedMsg: '<p>&nbsp;</p>',
+        },
+        {
+          TerminalID: 7,
+          TerminalName: 'Seattle',
+          IsNoFareCollected: false,
+          NoFareCollectedMsg: null,
+        },
+        {
+          TerminalID: 9,
+          TerminalName: 'Fauntleroy',
+          NoFareCollectedMsg: '  <em>Read the estimate</em>  ',
+        },
+      ]),
+    });
+    const initial = await call({ limit: 1 });
+    expect(initial.structuredContent).toMatchObject({
+      terminals: [{ terminalId: 1, terminalName: 'Anacortes' }],
+      nextOffset: 1,
+    });
+    expect(JSON.stringify(initial.structuredContent)).not.toMatch(
+      /isNoFareCollected|noFareCollectedMessage/,
+    );
+    expect(wireText(initial)).not.toMatch(/reservations|isNoFareCollected/);
+
+    const paged = await call({ offset: 1, limit: 1 });
+    expect(paged.structuredContent).toMatchObject({
+      nextOffset: 2,
+      terminals: [
+        {
+          terminalId: 10,
+          isNoFareCollected: true,
+          noFareCollectedMessage: 'Approximate spaces\nBased on reservations & availability.',
+          departingSpaces: [{ driveUpSpaceCount: 0, maxSpaceCount: 139 }],
+        },
+      ],
+    });
+    const pagedText = wireText(paged);
+    expect(pagedText).toMatch(
+      /isNoFareCollected: true[\s\S]*Approximate spaces[\s\S]*Based on reservations & availability\.[\s\S]*Drive-up: 0\/139 spaces/,
+    );
+    expect(pagedText).not.toMatch(/\(FULL\)|<strong>|&amp;|Orcas Island/);
+
+    const tail = await call({ offset: 2, limit: 99 });
+    expect(tail.structuredContent).toEqual(
+      expect.objectContaining({
+        hasMore: false,
+        nextOffset: null,
+        terminals: [
+          {
+            terminalId: 15,
+            terminalName: 'Orcas Island',
+            isNoFareCollected: true,
+            departingSpaces: [],
+          },
+          { terminalId: 7, terminalName: 'Seattle', isNoFareCollected: false, departingSpaces: [] },
+          {
+            terminalId: 9,
+            terminalName: 'Fauntleroy',
+            noFareCollectedMessage: 'Read the estimate',
+            departingSpaces: [],
+          },
+        ],
+      }),
+    );
+    expect(wireText(tail)).toContain('limit 99 exceeds the maximum of 20; using limit 20.');
+    expect(wireText(tail)).toContain('reservation-based estimates');
+    expect(wireText(tail)).toContain('isNoFareCollected: false');
+    expect(wireText(tail)).toContain('Read the estimate');
+    expect(wireText(tail)).not.toMatch(/Approximate spaces|&nbsp;/);
+
+    const filtered = await call({ departingTerminalId: 15 });
+    expect(wireText(filtered)).toContain('reservation-based estimates');
+    expect(wireText(filtered)).not.toContain('Read the estimate');
+
+    const pastEnd = await call({ offset: 5 });
+    expect(pastEnd.structuredContent).toMatchObject({
+      terminals: [],
+      totalCount: 5,
+      hasMore: false,
+    });
+    expect(wireText(pastEnd)).toContain('Offset 5 is past the end');
+    expect(wireText(pastEnd)).not.toContain('reservation-based estimates');
   });
 });
 

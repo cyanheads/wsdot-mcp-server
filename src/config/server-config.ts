@@ -34,9 +34,8 @@ const LimitClampSchema = z.object({
 
 /**
  * Whether the paged tools clamp an over-maximum `limit` (WSDOT_CLAMP_LIMITS, default true).
- * Parsed on every call and never cached: the `limit` schemas read it when `tool()` emits them at
- * module load, which under Node precedes the framework loading `.env`, so a cached read would
- * ignore a flag set only there. Kept apart from {@link getServerConfig} so listing tools needs no
+ * Read on each schema emission and validation. The first `parseEnvConfig` call loads `./.env`
+ * under Node. This schema is independent of {@link getServerConfig} so listing tools needs no
  * WSDOT_ACCESS_CODE.
  *
  * @throws ConfigurationError naming WSDOT_CLAMP_LIMITS when the value is not a boolean word.

@@ -313,9 +313,9 @@ describe('getFerryRoutes', () => {
 
   it('surfaces invalid_date reason via ctx.fail when tripDate is invalid', async () => {
     mockToFerryDate.mockImplementation(() => {
-      throw new Error('Invalid date');
+      throw new McpError(JsonRpcErrorCode.ValidationError, 'Not a real calendar date');
     });
-    const error = wireError(await runToolContract(getFerryRoutes, { tripDate: 'not-a-date' }));
+    const error = wireError(await runToolContract(getFerryRoutes, { tripDate: '2026-02-30' }));
     expect(error.code).toBe(JsonRpcErrorCode.ValidationError);
     expect(error.data).toMatchObject({
       reason: 'invalid_date',
@@ -508,13 +508,13 @@ describe('getFerrySchedule', () => {
 
   it('surfaces invalid_date reason via ctx.fail when tripDate is invalid', async () => {
     mockToFerryDate.mockImplementation(() => {
-      throw new Error('Invalid date');
+      throw new McpError(JsonRpcErrorCode.ValidationError, 'Not a real calendar date');
     });
     const error = wireError(
       await runToolContract(getFerrySchedule, {
         departingTerminalId: 7,
         arrivingTerminalId: 3,
-        tripDate: 'not-a-date',
+        tripDate: '2026-02-30',
       }),
     );
     expect(error.code).toBe(JsonRpcErrorCode.ValidationError);

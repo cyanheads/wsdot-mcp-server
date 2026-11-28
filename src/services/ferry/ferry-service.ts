@@ -310,10 +310,8 @@ export class FerryApiService {
   }
 
   /**
-   * Validate and normalize a date for use in ferry API paths. Accepts a `YYYY-MM-DD` date or a full
-   * ISO 8601 datetime (the date part is taken); rejects slash-format ("06/08/2026") and impossible
-   * dates locally so a malformed value never reaches the upstream as a path segment (which it answers
-   * with an HTTP 400).
+   * Normalize the first ten characters of a trimmed date input for ferry API paths. Rejects
+   * malformed prefixes and impossible dates before the value reaches WSF.
    */
   static toFerryDate(isoDate: string): string {
     const datePart = isoDate.trim().slice(0, 10);
@@ -325,7 +323,7 @@ export class FerryApiService {
     const d = new Date(`${datePart}T00:00:00Z`);
     if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== datePart) {
       throw validationError(
-        `Invalid date: "${isoDate}". Not a real calendar date (use YYYY-MM-DD).`,
+        `Invalid date: "${datePart}". Not a real calendar date (use YYYY-MM-DD).`,
       );
     }
     return datePart;
@@ -609,6 +607,8 @@ export class FerryApiService {
     return (raw ?? []).map((t) => ({
       ...(t.TerminalID != null && { terminalId: t.TerminalID }),
       ...textField('terminalName', t.TerminalName),
+      ...(typeof t.IsNoFareCollected === 'boolean' && { isNoFareCollected: t.IsNoFareCollected }),
+      ...htmlTextField('noFareCollectedMessage', t.NoFareCollectedMsg),
       departingSpaces: (t.DepartingSpaces ?? []).flatMap((s) => {
         // Space counts are nested per arriving terminal; expand into one entry per arrival terminal
         const arrivalTerminals = s.SpaceForArrivalTerminals ?? [];

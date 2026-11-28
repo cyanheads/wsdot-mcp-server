@@ -216,7 +216,7 @@ describe('searchAlerts', () => {
   };
 
   it('returns all alerts when no filters provided', async () => {
-    mockService.searchAlerts.mockResolvedValue([alertFixture]);
+    mockService.searchAlerts.mockResolvedValue({ alerts: [alertFixture], feedCategories: [] });
     const ctx = createMockContext({ errors: searchAlerts.errors });
     const input = searchAlerts.input.parse({});
     const result = await searchAlerts.handler(input, ctx);
@@ -225,7 +225,7 @@ describe('searchAlerts', () => {
   });
 
   it('enriches with totalCount and empty appliedFilters', async () => {
-    mockService.searchAlerts.mockResolvedValue([alertFixture]);
+    mockService.searchAlerts.mockResolvedValue({ alerts: [alertFixture], feedCategories: [] });
     const ctx = createMockContext({ errors: searchAlerts.errors });
     const input = searchAlerts.input.parse({});
     await searchAlerts.handler(input, ctx);
@@ -238,7 +238,7 @@ describe('searchAlerts', () => {
   });
 
   it('enriches appliedFilters with stateRoute', async () => {
-    mockService.searchAlerts.mockResolvedValue([alertFixture]);
+    mockService.searchAlerts.mockResolvedValue({ alerts: [alertFixture], feedCategories: [] });
     const ctx = createMockContext({ errors: searchAlerts.errors });
     const input = searchAlerts.input.parse({ stateRoute: '090' });
     await searchAlerts.handler(input, ctx);
@@ -247,7 +247,7 @@ describe('searchAlerts', () => {
   });
 
   it('enriches notice on empty results with filters', async () => {
-    mockService.searchAlerts.mockResolvedValue([]);
+    mockService.searchAlerts.mockResolvedValue({ alerts: [], feedCategories: [] });
     const ctx = createMockContext({ errors: searchAlerts.errors });
     const input = searchAlerts.input.parse({ stateRoute: '090' });
     await searchAlerts.handler(input, ctx);
@@ -258,7 +258,7 @@ describe('searchAlerts', () => {
   });
 
   it('enriches notice on empty results with no filters', async () => {
-    mockService.searchAlerts.mockResolvedValue([]);
+    mockService.searchAlerts.mockResolvedValue({ alerts: [], feedCategories: [] });
     const ctx = createMockContext({ errors: searchAlerts.errors });
     const input = searchAlerts.input.parse({});
     await searchAlerts.handler(input, ctx);
@@ -268,7 +268,7 @@ describe('searchAlerts', () => {
   });
 
   it('passes stateRoute filter to service', async () => {
-    mockService.searchAlerts.mockResolvedValue([alertFixture]);
+    mockService.searchAlerts.mockResolvedValue({ alerts: [alertFixture], feedCategories: [] });
     const ctx = createMockContext({ errors: searchAlerts.errors });
     const input = searchAlerts.input.parse({ stateRoute: '090' });
     await searchAlerts.handler(input, ctx);
@@ -279,7 +279,7 @@ describe('searchAlerts', () => {
   });
 
   it('passes region filter to service', async () => {
-    mockService.searchAlerts.mockResolvedValue([]);
+    mockService.searchAlerts.mockResolvedValue({ alerts: [], feedCategories: [] });
     const ctx = createMockContext({ errors: searchAlerts.errors });
     const input = searchAlerts.input.parse({ region: 'Northwest' });
     await searchAlerts.handler(input, ctx);
@@ -290,7 +290,7 @@ describe('searchAlerts', () => {
   });
 
   it('strips whitespace-only stateRoute filter', async () => {
-    mockService.searchAlerts.mockResolvedValue([]);
+    mockService.searchAlerts.mockResolvedValue({ alerts: [], feedCategories: [] });
     const ctx = createMockContext({ errors: searchAlerts.errors });
     const input = searchAlerts.input.parse({ stateRoute: '   ' });
     await searchAlerts.handler(input, ctx);
@@ -348,9 +348,10 @@ describe('searchAlerts', () => {
     // Alert 687259 as the live feed serves it: plain text, a trailing space, then a CRLF blank line.
     const headline =
       'I-90 Exit 154/Adams Rd. overpass (east of George): the overpass is closed due to a hole in the bridge deck. There is currently no estimated time to reopen. Traffic is currently detoured to the junction I-90/SR 281 Spur. \r\n\r\nContact: North Central Region communications 509-667-2815';
-    mockService.searchAlerts.mockResolvedValue([
-      { alertId: 687259, headlineDescription: headline },
-    ]);
+    mockService.searchAlerts.mockResolvedValue({
+      alerts: [{ alertId: 687259, headlineDescription: headline }],
+      feedCategories: [],
+    });
     const result = await runToolContract(searchAlerts, {});
     expect(
       (result.structuredContent as { alerts: { headlineDescription: string }[] }).alerts[0]
@@ -418,14 +419,17 @@ describe('searchAlerts', () => {
       'Contact: Olympic Region 360-357-2600',
       '',
     ].join('\r\n');
-    mockService.searchAlerts.mockResolvedValue([
-      {
-        alertId: 902,
-        headlineDescription: 'Ramp closed.',
-        extendedDescription,
-        startTime: '2026-09-01T08:00:00.000Z',
-      },
-    ]);
+    mockService.searchAlerts.mockResolvedValue({
+      alerts: [
+        {
+          alertId: 902,
+          headlineDescription: 'Ramp closed.',
+          extendedDescription,
+          startTime: '2026-09-01T08:00:00.000Z',
+        },
+      ],
+      feedCategories: [],
+    });
     const result = await runToolContract(searchAlerts, {});
     expect(
       (result.structuredContent as { alerts: { extendedDescription: string }[] }).alerts[0]
@@ -490,7 +494,7 @@ describe('searchAlerts — page windows are reproducible across upstream row ord
 
   it('orders by alertId so the same offset selects the same alerts', async () => {
     const pageOf = async (rows: typeof alerts) => {
-      mockService.searchAlerts.mockResolvedValue(rows);
+      mockService.searchAlerts.mockResolvedValue({ alerts: rows, feedCategories: [] });
       const result = await searchAlerts.handler(
         searchAlerts.input.parse({ offset: 4, limit: 4 }),
         createMockContext({ errors: searchAlerts.errors }),
@@ -504,10 +508,10 @@ describe('searchAlerts — page windows are reproducible across upstream row ord
   });
 
   it('sorts an alert carrying no alertId to the end rather than dropping it', async () => {
-    mockService.searchAlerts.mockResolvedValue([
-      { headlineDescription: 'No ID' },
-      ...alerts.slice(0, 2),
-    ]);
+    mockService.searchAlerts.mockResolvedValue({
+      alerts: [{ headlineDescription: 'No ID' }, ...alerts.slice(0, 2)],
+      feedCategories: [],
+    });
     const result = await searchAlerts.handler(
       searchAlerts.input.parse({}),
       createMockContext({ errors: searchAlerts.errors }),
@@ -539,7 +543,7 @@ describe('searchAlerts — page windows are reproducible across upstream row ord
     ];
 
     const pageOf = async (arrival: typeof rows, offset: number, limit: number) => {
-      mockService.searchAlerts.mockResolvedValue(arrival);
+      mockService.searchAlerts.mockResolvedValue({ alerts: arrival, feedCategories: [] });
       const result = await searchAlerts.handler(
         searchAlerts.input.parse({ offset, limit }),
         createMockContext({ errors: searchAlerts.errors }),
@@ -569,7 +573,8 @@ describe('searchAlerts — page windows are reproducible across upstream row ord
 describePaginationContract({
   tool: searchAlerts,
   createContext: () => createMockContext({ errors: searchAlerts.errors }),
-  stubRows: (rows) => mockService.searchAlerts.mockResolvedValue(rows),
+  stubRows: (rows) =>
+    mockService.searchAlerts.mockResolvedValue({ alerts: rows, feedCategories: [] }),
   makeRows: (count) =>
     Array.from({ length: count }, (_, i) => ({
       alertId: i,
@@ -1003,7 +1008,9 @@ describe('getTollRates', () => {
     expect(enrichment.totalCount).toBe(1);
     expect(enrichment.hasMore).toBe(false);
     expect(enrichment.nextOffset).toBeNull();
-    expect(enrichment.notice).toBe('Showing toll rates 1–1 of 1.');
+    expect(enrichment.notice).toBe(
+      'Showing toll rates 1–1 of 1. On SR 99 and SR 520, toll rates apply in both directions.',
+    );
   });
 
   it('enriches notice when no rates returned', async () => {
@@ -1169,7 +1176,7 @@ describe('searchCameras', () => {
   };
 
   it('returns cameras matching filter', async () => {
-    mockService.searchCameras.mockResolvedValue([cameraFixture]);
+    mockService.searchCameras.mockResolvedValue({ cameras: [cameraFixture] });
     const ctx = createMockContext({ errors: searchCameras.errors });
     const input = searchCameras.input.parse({ stateRoute: '090' });
     const result = await searchCameras.handler(input, ctx);
@@ -1182,7 +1189,7 @@ describe('searchCameras', () => {
   });
 
   it('enriches with totalCount and stateRoute filter', async () => {
-    mockService.searchCameras.mockResolvedValue([cameraFixture]);
+    mockService.searchCameras.mockResolvedValue({ cameras: [cameraFixture] });
     const ctx = createMockContext({ errors: searchCameras.errors });
     const input = searchCameras.input.parse({ stateRoute: '090' });
     await searchCameras.handler(input, ctx);
@@ -1192,7 +1199,7 @@ describe('searchCameras', () => {
   });
 
   it('enriches notice with image ownership when results fit inline', async () => {
-    mockService.searchCameras.mockResolvedValue([cameraFixture]);
+    mockService.searchCameras.mockResolvedValue({ cameras: [cameraFixture] });
     const ctx = createMockContext({ errors: searchCameras.errors });
     const input = searchCameras.input.parse({});
     await searchCameras.handler(input, ctx);
@@ -1204,23 +1211,25 @@ describe('searchCameras', () => {
   });
 
   it('carries the owner and title milepost the service reports onto both surfaces', async () => {
-    mockService.searchCameras.mockResolvedValue([
-      {
-        cameraId: 9013,
-        title: 'US 97 at MP 119.5: W. End Odabashian Br (US 2)',
-        roadName: 'US 97',
-        direction: 'E',
-        milePost: 200,
-        titleMilePost: 119.5,
-      },
-      {
-        cameraId: 9377,
-        title: 'WSF Fauntleroy Way and Cloverdale St.',
-        imageUrl: 'https://www.seattle.gov/trafficcams/images/Fauntleroy_SW_Cloverdale_NS.jpg',
-        owner: 'City of Seattle',
-        ownerUrl: 'http://web6.seattle.gov/travelers/',
-      },
-    ]);
+    mockService.searchCameras.mockResolvedValue({
+      cameras: [
+        {
+          cameraId: 9013,
+          title: 'US 97 at MP 119.5: W. End Odabashian Br (US 2)',
+          roadName: 'US 97',
+          direction: 'E',
+          milePost: 200,
+          titleMilePost: 119.5,
+        },
+        {
+          cameraId: 9377,
+          title: 'WSF Fauntleroy Way and Cloverdale St.',
+          imageUrl: 'https://www.seattle.gov/trafficcams/images/Fauntleroy_SW_Cloverdale_NS.jpg',
+          owner: 'City of Seattle',
+          ownerUrl: 'http://web6.seattle.gov/travelers/',
+        },
+      ],
+    });
     const result = await runToolContract(searchCameras, {});
     expect(result.isError).toBeFalsy();
     const { cameras } = result.structuredContent as { cameras: Record<string, unknown>[] };
@@ -1236,7 +1245,7 @@ describe('searchCameras', () => {
 
   it('pages results and reports continuation metadata when the total exceeds the page limit', async () => {
     const manyCameras = Array.from({ length: 25 }, (_, i) => ({ ...cameraFixture, cameraId: i }));
-    mockService.searchCameras.mockResolvedValue(manyCameras);
+    mockService.searchCameras.mockResolvedValue({ cameras: manyCameras });
     const ctx = createMockContext({ errors: searchCameras.errors });
     const input = searchCameras.input.parse({ limit: 10 });
     const result = await searchCameras.handler(input, ctx);
@@ -1249,7 +1258,7 @@ describe('searchCameras', () => {
   });
 
   it('returns all cameras when no filter provided', async () => {
-    mockService.searchCameras.mockResolvedValue([cameraFixture]);
+    mockService.searchCameras.mockResolvedValue({ cameras: [cameraFixture] });
     const ctx = createMockContext({ errors: searchCameras.errors });
     const input = searchCameras.input.parse({});
     const result = await searchCameras.handler(input, ctx);
@@ -1281,7 +1290,7 @@ describe('searchCameras', () => {
 
   it('applies the default page limit on a no-arg call', async () => {
     const manyCameras = Array.from({ length: 80 }, (_, i) => ({ ...cameraFixture, cameraId: i }));
-    mockService.searchCameras.mockResolvedValue(manyCameras);
+    mockService.searchCameras.mockResolvedValue({ cameras: manyCameras });
     const ctx = createMockContext({ errors: searchCameras.errors });
     const input = searchCameras.input.parse({});
     const result = await searchCameras.handler(input, ctx);
@@ -1294,7 +1303,7 @@ describe('searchCameras', () => {
 
   it('returns the requested page via offset/limit and keeps totalCount at the full count', async () => {
     const manyCameras = Array.from({ length: 25 }, (_, i) => ({ ...cameraFixture, cameraId: i }));
-    mockService.searchCameras.mockResolvedValue(manyCameras);
+    mockService.searchCameras.mockResolvedValue({ cameras: manyCameras });
     const ctx = createMockContext({ errors: searchCameras.errors });
     const input = searchCameras.input.parse({ offset: 10, limit: 5 });
     const result = await searchCameras.handler(input, ctx);
@@ -1307,7 +1316,7 @@ describe('searchCameras', () => {
 
   it('reports hasMore false and null nextOffset on the final page', async () => {
     const manyCameras = Array.from({ length: 25 }, (_, i) => ({ ...cameraFixture, cameraId: i }));
-    mockService.searchCameras.mockResolvedValue(manyCameras);
+    mockService.searchCameras.mockResolvedValue({ cameras: manyCameras });
     const ctx = createMockContext({ errors: searchCameras.errors });
     const input = searchCameras.input.parse({ offset: 20, limit: 10 });
     const result = await searchCameras.handler(input, ctx);
@@ -1323,7 +1332,7 @@ describe('searchCameras', () => {
       cameraId: i,
       title: `Cam ${i}`,
     }));
-    mockService.searchCameras.mockResolvedValue(manyCameras);
+    mockService.searchCameras.mockResolvedValue({ cameras: manyCameras });
     const ctx = createMockContext({ errors: searchCameras.errors });
     const input = searchCameras.input.parse({ offset: 5, limit: 3 });
     const result = await searchCameras.handler(input, ctx);
@@ -1338,7 +1347,7 @@ describe('searchCameras', () => {
 
   it('returns an empty page with actionable guidance when the offset is past the end', async () => {
     const manyCameras = Array.from({ length: 25 }, (_, i) => ({ ...cameraFixture, cameraId: i }));
-    mockService.searchCameras.mockResolvedValue(manyCameras);
+    mockService.searchCameras.mockResolvedValue({ cameras: manyCameras });
     const ctx = createMockContext({ errors: searchCameras.errors });
     const result = await searchCameras.handler(searchCameras.input.parse({ offset: 40 }), ctx);
     expect(result.cameras).toEqual([]);
@@ -1355,7 +1364,7 @@ describe('searchCameras', () => {
   it('serves limit 501 as 500 cameras and says so while WSDOT_CLAMP_LIMITS is unset', async () => {
     vi.stubEnv('WSDOT_CLAMP_LIMITS', undefined);
     const manyCameras = Array.from({ length: 520 }, (_, i) => ({ ...cameraFixture, cameraId: i }));
-    mockService.searchCameras.mockResolvedValue(manyCameras);
+    mockService.searchCameras.mockResolvedValue({ cameras: manyCameras });
     const ctx = createMockContext({ errors: searchCameras.errors });
     const result = await searchCameras.handler(searchCameras.input.parse({ limit: 501 }), ctx);
     expect(result.cameras).toHaveLength(500);
@@ -1371,7 +1380,7 @@ describe('searchCameras', () => {
   });
 
   it('strips whitespace-only stateRoute filter', async () => {
-    mockService.searchCameras.mockResolvedValue([]);
+    mockService.searchCameras.mockResolvedValue({ cameras: [] });
     const ctx = createMockContext({ errors: searchCameras.errors });
     const input = searchCameras.input.parse({ stateRoute: '  ' });
     await searchCameras.handler(input, ctx);
@@ -1393,7 +1402,7 @@ describe('searchCameras — page windows are reproducible across upstream row or
   }));
 
   const pageOf = async (arrival: typeof cameras, offset: number, limit: number) => {
-    mockService.searchCameras.mockResolvedValue(arrival);
+    mockService.searchCameras.mockResolvedValue({ cameras: arrival });
     const result = await searchCameras.handler(
       searchCameras.input.parse({ offset, limit }),
       createMockContext({ errors: searchCameras.errors }),
@@ -1418,7 +1427,9 @@ describe('searchCameras — page windows are reproducible across upstream row or
   });
 
   it('sorts a camera carrying no cameraId to the end rather than dropping it', async () => {
-    mockService.searchCameras.mockResolvedValue([{ title: 'No ID' }, ...cameras.slice(0, 2)]);
+    mockService.searchCameras.mockResolvedValue({
+      cameras: [{ title: 'No ID' }, ...cameras.slice(0, 2)],
+    });
     const result = await searchCameras.handler(
       searchCameras.input.parse({}),
       createMockContext({ errors: searchCameras.errors }),
@@ -1430,7 +1441,7 @@ describe('searchCameras — page windows are reproducible across upstream row or
     const tied = ['A', 'B', 'C', 'D'].map((t) => ({ cameraId: 5100, title: `Tied ${t}` }));
     const rows = [{ cameraId: 5001, title: 'Before' }, ...tied];
     const titlesAt = async (arrival: typeof rows) => {
-      mockService.searchCameras.mockResolvedValue(arrival);
+      mockService.searchCameras.mockResolvedValue({ cameras: arrival });
       const result = await searchCameras.handler(
         searchCameras.input.parse({ offset: 2, limit: 2 }),
         createMockContext({ errors: searchCameras.errors }),
@@ -1861,7 +1872,7 @@ function wireText(result: Awaited<ReturnType<typeof runToolContract>>): string {
 }
 
 describe('unfiltered calls — pinned wire output', () => {
-  it('wsdot_get_toll_rates serves every feed row in feed order, rendered unchanged', async () => {
+  it('wsdot_get_toll_rates preserves feed rows and labels endpoints and direction codes', async () => {
     mockService.getTollRates.mockResolvedValue(tollFeed);
     const result = await runToolContract(getTollRates, {});
     expect(result.isError).toBeFalsy();
@@ -1869,7 +1880,7 @@ describe('unfiltered calls — pinned wire output', () => {
       {
         "hasMore": false,
         "nextOffset": null,
-        "notice": "Showing toll rates 1–8 of 8.",
+        "notice": "Showing toll rates 1–8 of 8. On SR 99 and SR 520, toll rates apply in both directions.",
         "rates": [
           {
             "endLocationName": "NB S Portal",
@@ -1956,22 +1967,22 @@ describe('unfiltered calls — pinned wire output', () => {
       }
     `);
     expect(wireText(result)).toMatchInlineSnapshot(`
-      "### SB S Portal → NB S Portal
+      "### SB S Portal ↔ NB S Portal
       **Trip:** 099tp03268
       **Route:** SR 99
-      **Direction:** S
-      **From:** SB S Portal
-      **To:** NB S Portal
+      **Feed Direction Code:** S
+      **Feed Start:** SB S Portal
+      **Feed End:** NB S Portal
       **Start MP:** 33
       **End MP:** 30
       **Rate:** $1.25
 
-      ### NB S Portal → SB S Portal
+      ### NB S Portal ↔ SB S Portal
       **Trip:** 099tp03060
       **Route:** SR 99
-      **Direction:** S
-      **From:** NB S Portal
-      **To:** SB S Portal
+      **Feed Direction Code:** S
+      **Feed Start:** NB S Portal
+      **Feed End:** SB S Portal
       **Start MP:** 30
       **End MP:** 33
       **Rate:** $1.25
@@ -1999,9 +2010,9 @@ describe('unfiltered calls — pinned wire output', () => {
       ### SR 509 Toll
       **Trip:** 509tp02093
       **Route:** SR 509
-      **Direction:** S
-      **From:** SR 509 Toll
-      **To:** SR 509 Toll
+      **Feed Direction Code:** S
+      **Feed Start:** SR 509 Toll
+      **Feed End:** SR 509 Toll
       **Start MP:** 20.92
       **End MP:** 20.5
       **Rate:** $1.30
@@ -2016,22 +2027,22 @@ describe('unfiltered calls — pinned wire output', () => {
       **End MP:** 23
       **Rate:** $2.50
 
-      ### WB 78th Ave → EB 78th Ave
+      ### WB 78th Ave ↔ EB 78th Ave
       **Trip:** 520tp00422
       **Route:** SR 520
-      **Direction:** E
-      **From:** WB 78th Ave
-      **To:** EB 78th Ave
+      **Feed Direction Code:** E
+      **Feed Start:** WB 78th Ave
+      **Feed End:** EB 78th Ave
       **Start MP:** 4.2
       **End MP:** 1.6
       **Rate:** $3.40
 
-      ### EB 78th Ave → WB 78th Ave
+      ### EB 78th Ave ↔ WB 78th Ave
       **Trip:** 520tp00421
       **Route:** SR 520
-      **Direction:** E
-      **From:** EB 78th Ave
-      **To:** WB 78th Ave
+      **Feed Direction Code:** E
+      **Feed Start:** EB 78th Ave
+      **Feed End:** WB 78th Ave
       **Start MP:** 1.6
       **End MP:** 4.2
       **Rate:** $3.40
@@ -2041,12 +2052,14 @@ describe('unfiltered calls — pinned wire output', () => {
       **totalCount:** 8
       **nextOffset:** null
       **hasMore:** false
-      > Showing toll rates 1–8 of 8."
+      > Showing toll rates 1–8 of 8. On SR 99 and SR 520, toll rates apply in both directions."
     `);
   });
 
   it('wsdot_search_cameras serves every camera in cameraId order, rendered unchanged', async () => {
-    mockService.searchCameras.mockResolvedValue([...snoqualmieWindow, ...elsewhereCameras]);
+    mockService.searchCameras.mockResolvedValue({
+      cameras: [...snoqualmieWindow, ...elsewhereCameras],
+    });
     const result = await runToolContract(searchCameras, {});
     expect(result.isError).toBeFalsy();
     expect(result.structuredContent).toMatchInlineSnapshot(`
@@ -2179,7 +2192,7 @@ describe('unfiltered calls — pinned wire output', () => {
   });
 
   it('wsdot_search_alerts serves every alert in alertId order, rendered unchanged', async () => {
-    mockService.searchAlerts.mockResolvedValue(alertFeed);
+    mockService.searchAlerts.mockResolvedValue({ alerts: alertFeed, feedCategories: [] });
     const result = await runToolContract(searchAlerts, {});
     expect(result.isError).toBeFalsy();
     expect(result.structuredContent).toMatchInlineSnapshot(`
@@ -2359,7 +2372,7 @@ describe('filter inputs the tools accept today', () => {
   it.each(['Northwest', 'northwest', ' Northwest ', 'NORTHWEST'])(
     'wsdot_search_alerts accepts region %j and echoes it trimmed',
     async (region) => {
-      mockService.searchAlerts.mockResolvedValue([]);
+      mockService.searchAlerts.mockResolvedValue({ alerts: [], feedCategories: [] });
       const result = await runToolContract(searchAlerts, { region });
       expect(result.isError).toBeFalsy();
       expect(mockService.searchAlerts).toHaveBeenCalledWith(
@@ -2373,7 +2386,7 @@ describe('filter inputs the tools accept today', () => {
   it.each(['NW', 'nw', ' Nw '])(
     'wsdot_search_cameras accepts region %j and echoes it trimmed',
     async (region) => {
-      mockService.searchCameras.mockResolvedValue([]);
+      mockService.searchCameras.mockResolvedValue({ cameras: [] });
       const result = await runToolContract(searchCameras, { region });
       expect(result.isError).toBeFalsy();
       expect(mockService.searchCameras).toHaveBeenCalledWith(
@@ -2386,7 +2399,7 @@ describe('filter inputs the tools accept today', () => {
 
   describe.each(['', '   '])('blank value %j is treated as omitted', (blank) => {
     it('wsdot_search_alerts: region and stateRoute', async () => {
-      mockService.searchAlerts.mockResolvedValue(alertFeed);
+      mockService.searchAlerts.mockResolvedValue({ alerts: alertFeed, feedCategories: [] });
       const result = await runToolContract(searchAlerts, { region: blank, stateRoute: blank });
       expect(result.isError).toBeFalsy();
       expect(mockService.searchAlerts).toHaveBeenCalledWith({}, expect.anything());
@@ -2395,7 +2408,7 @@ describe('filter inputs the tools accept today', () => {
     });
 
     it('wsdot_search_cameras: region and stateRoute', async () => {
-      mockService.searchCameras.mockResolvedValue(snoqualmieWindow);
+      mockService.searchCameras.mockResolvedValue({ cameras: snoqualmieWindow });
       const result = await runToolContract(searchCameras, { region: blank, stateRoute: blank });
       expect(result.isError).toBeFalsy();
       expect(mockService.searchCameras).toHaveBeenCalledWith({}, expect.anything());
@@ -2417,8 +2430,8 @@ describe('filter inputs the tools accept today', () => {
     { tool: 'wsdot_search_cameras', run: (input: object) => runToolContract(searchCameras, input) },
   ])('$tool milepost bounds', ({ run }) => {
     beforeEach(() => {
-      mockService.searchAlerts.mockResolvedValue([]);
-      mockService.searchCameras.mockResolvedValue([]);
+      mockService.searchAlerts.mockResolvedValue({ alerts: [], feedCategories: [] });
+      mockService.searchCameras.mockResolvedValue({ cameras: [] });
     });
 
     it.each([
@@ -2452,7 +2465,7 @@ describe('region values outside the tool vocabulary fail with invalid_region', (
   it.each(['NW', 'nw', 'East', 'Puget Sound'])(
     'wsdot_search_alerts rejects region %j and lists the region names it takes',
     async (region) => {
-      mockService.searchAlerts.mockResolvedValue(alertFeed);
+      mockService.searchAlerts.mockResolvedValue({ alerts: alertFeed, feedCategories: [] });
       const result = await runToolContract(searchAlerts, { region });
       const error = wireError(result);
       expect(error.code).toBe(JsonRpcErrorCode.ValidationError);
@@ -2469,7 +2482,7 @@ describe('region values outside the tool vocabulary fail with invalid_region', (
   it.each(['East', 'Northwest', 'northwest', 'XX'])(
     'wsdot_search_cameras rejects region %j and lists the region codes it takes',
     async (region) => {
-      mockService.searchCameras.mockResolvedValue(snoqualmieWindow);
+      mockService.searchCameras.mockResolvedValue({ cameras: snoqualmieWindow });
       const result = await runToolContract(searchCameras, { region });
       const error = wireError(result);
       expect(error.code).toBe(JsonRpcErrorCode.ValidationError);
@@ -2497,8 +2510,8 @@ describe('a reversed milepost range fails with invalid_milepost_range', () => {
     { name: 'wsdot_search_alerts', run: (input: object) => runToolContract(searchAlerts, input) },
     { name: 'wsdot_search_cameras', run: (input: object) => runToolContract(searchCameras, input) },
   ])('$name rejects startMilepost 100 with endMilepost 10', async ({ run }) => {
-    mockService.searchAlerts.mockResolvedValue(alertFeed);
-    mockService.searchCameras.mockResolvedValue(snoqualmieWindow);
+    mockService.searchAlerts.mockResolvedValue({ alerts: alertFeed, feedCategories: [] });
+    mockService.searchCameras.mockResolvedValue({ cameras: snoqualmieWindow });
     const result = await run({ startMilepost: 100, endMilepost: 10 });
     const error = wireError(result);
     expect(error.code).toBe(JsonRpcErrorCode.ValidationError);
@@ -2691,7 +2704,9 @@ describe('wsdot_search_cameras titleContains', () => {
     );
 
   beforeEach(() =>
-    mockService.searchCameras.mockResolvedValue([...snoqualmieWindow, ...elsewhereCameras]),
+    mockService.searchCameras.mockResolvedValue({
+      cameras: [...snoqualmieWindow, ...elsewhereCameras],
+    }),
   );
 
   it('returns the cameras whose titles contain the text, case-insensitively', async () => {
@@ -2719,7 +2734,7 @@ describe('wsdot_search_cameras titleContains', () => {
   );
 
   it('composes with the route and milepost filters the service applied', async () => {
-    mockService.searchCameras.mockResolvedValue(snoqualmieWindow);
+    mockService.searchCameras.mockResolvedValue({ cameras: snoqualmieWindow });
     const result = await runToolContract(searchCameras, {
       stateRoute: 'I-90',
       startMilepost: 50,
@@ -2743,10 +2758,9 @@ describe('wsdot_search_cameras titleContains', () => {
   });
 
   it('excludes a camera with no title rather than throwing', async () => {
-    mockService.searchCameras.mockResolvedValue([
-      { cameraId: 1, roadName: 'I-90' },
-      ...snoqualmieWindow,
-    ]);
+    mockService.searchCameras.mockResolvedValue({
+      cameras: [{ cameraId: 1, roadName: 'I-90' }, ...snoqualmieWindow],
+    });
     const result = await runToolContract(searchCameras, { titleContains: 'I-90' });
     expect(result.isError).toBeFalsy();
     expect(idsOf(result)).toEqual([1099, 1100, 1102, 9428, 10070, 10296]);
@@ -2788,7 +2802,9 @@ describe('wsdot_search_cameras titleContains', () => {
     }));
     const hyak = cameras.filter((c) => c.title.includes('Hyak')).map((c) => c.cameraId);
 
-    beforeEach(() => mockService.searchCameras.mockResolvedValue([...cameras].reverse()));
+    beforeEach(() =>
+      mockService.searchCameras.mockResolvedValue({ cameras: [...cameras].reverse() }),
+    );
 
     it('reports the matching count on the default page and continues within it', async () => {
       const result = await runToolContract(searchCameras, { titleContains: 'hyak' });
@@ -2845,11 +2861,11 @@ describe('wsdot_search_cameras titleContains', () => {
 });
 
 describe('camera region descriptions name what the codes hold', () => {
-  it('OS is the Oregon (Portland-area) set and WA the airport and ferry cameras', () => {
+  it('distinguishes the accepted OS code from current coverage and describes WA', () => {
     const description = searchCameras.input.shape.region.description ?? '';
     expect(description).not.toContain('Olympic South');
     expect(description).not.toContain('statewide');
-    expect(description).toMatch(/OS \([^)]*Oregon/);
+    expect(description).toContain('OS is accepted and currently has no cameras in the feed.');
     expect(description).toMatch(/WA \([^)]*airport[^)]*ferr/i);
   });
 });
@@ -2886,9 +2902,8 @@ describe('camera descriptions credit the listed owner and name both mileposts', 
       expect(text).toContain('milePost');
       expect(text).toContain('titleMilePost');
     }
-    for (const text of [milePost, start, end]) {
-      expect(text).toContain('Airports');
-      expect(text).toContain('1 = Anacortes');
-    }
+    expect(milePost).toContain('Absent for airport cameras');
+    expect(start).toContain('unless it is an airport camera');
+    expect(end).toContain('Airport cameras are excluded');
   });
 });

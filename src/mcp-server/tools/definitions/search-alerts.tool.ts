@@ -30,6 +30,8 @@ const LIMIT: PageLimitSpec = {
 /** The region names the alerts feed carries in `Region`. */
 const REGIONS = ['Eastern', 'North Central', 'Northwest', 'Olympic', 'South Central', 'Southwest'];
 
+const endInstant = z.iso.datetime({ offset: true });
+
 const AlertSchema = z
   .object({
     alertId: z.number().optional().describe('Unique alert identifier.'),
@@ -87,14 +89,19 @@ const AlertSchema = z
       .string()
       .optional()
       .describe('When the event started or is scheduled to start (ISO 8601).'),
-    endTime: z.string().optional().describe('When the event is expected to end (ISO 8601).'),
+    endTime: z
+      .string()
+      .optional()
+      .describe(
+        'When the event is expected to end (ISO 8601). WSDOT can still list the alert after this time.',
+      ),
     lastUpdatedTime: z.string().optional().describe('When this alert was last updated (ISO 8601).'),
   })
   .describe('A highway alert or incident.');
 
 export const searchAlerts = tool('wsdot_search_alerts', {
   title: 'Search Highway Alerts',
-  description: `Returns active WA highway alerts: incidents, construction, closures, and restrictions. Filter by state route ("I-90", "90", "SR 520", or "520" all work), WSDOT region (Northwest, Olympic, Southwest, South Central, North Central, Eastern), or milepost range, matched against the alert's full extent. Omit all filters to return all current statewide alerts. Results are ordered by alertId and paged — pass offset/limit to page through the full set.`,
+  description: `Returns current WA highway alerts: incidents, construction, closures, and restrictions. Filter by state route ("I-90", "90", "SR 520", or "520" all work), WSDOT region (Northwest, Olympic, Southwest, South Central, North Central, Eastern), event categories, or milepost range, matched against the alert's full extent. Omit all filters to return all current statewide alerts. Results are ordered by alertId and paged — pass offset/limit to page through the full set.`,
   annotations: { readOnlyHint: true },
   input: z.object({
     stateRoute: z
@@ -110,6 +117,12 @@ export const searchAlerts = tool('wsdot_search_alerts', {
       .optional()
       .describe(
         'WSDOT region name as it appears in alert data: "Northwest", "Olympic", "Southwest", "South Central", "North Central", or "Eastern". Matching is case-insensitive; any other value is rejected. These are names, not the two-letter codes wsdot_search_cameras takes.',
+      ),
+    eventCategories: z
+      .array(z.string().max(MAX_FILTER_LENGTH).describe('One WSDOT event category name.'))
+      .optional()
+      .describe(
+        'Keep alerts matching any of these exact category names, case-insensitively. For example, ["Collision", "Incident"]. Blank values are ignored. An empty list applies no filter.',
       ),
     startMilepost: z
       .number()
@@ -148,6 +161,7 @@ export const searchAlerts = tool('wsdot_search_alerts', {
       .object({
         stateRoute: z.string().optional().describe('State route filter applied.'),
         region: z.string().optional().describe('Region filter applied.'),
+        eventCategories: z.array(z.string()).optional().describe('Event category filters applied.'),
         startMilepost: z.number().optional().describe('Start milepost filter applied.'),
         endMilepost: z.number().optional().describe('End milepost filter applied.'),
       })
@@ -156,17 +170,29 @@ export const searchAlerts = tool('wsdot_search_alerts', {
       .string()
       .optional()
       .describe(
-        'Informational note about the page window, or guidance when no alerts matched the filters or the offset ran past the end. Ends with the applied limit when a larger one was clamped.',
+        'Page window and count of alerts on the page past their reported end time, when any. Gives guidance when no alerts matched or the offset ran past the end. Ends with the applied limit when a larger one was clamped.',
       ),
   },
 
   enrichmentTrailer: {
+    notice: {
+      render: (notice) =>
+        notice
+          ?.split(/\r\n|\r|\n/)
+          .map((line) => (line === '' ? '>' : `> ${escapeMarkdownInline(line)}`))
+          .join('\n') ?? '',
+    },
     appliedFilters: {
       render: (filters) => {
         const parts: string[] = [];
         if (filters.stateRoute)
           parts.push(`- **Route:** ${escapeMarkdownInline(filters.stateRoute)}`);
         if (filters.region) parts.push(`- **Region:** ${escapeMarkdownInline(filters.region)}`);
+        if (filters.eventCategories) {
+          parts.push(
+            `- **Event categories:** ${filters.eventCategories.map(escapeMarkdownInline).join(', ')}`,
+          );
+        }
         if (filters.startMilepost != null) parts.push(`- **Start MP:** ${filters.startMilepost}`);
         if (filters.endMilepost != null) parts.push(`- **End MP:** ${filters.endMilepost}`);
         return parts.length > 0
@@ -229,26 +255,24 @@ export const searchAlerts = tool('wsdot_search_alerts', {
         `startMilepost ${input.startMilepost} is greater than endMilepost ${input.endMilepost}.`,
       );
     }
-    const fetched = await getTrafficApiService().searchAlerts(
-      {
-        ...(stateRoute && { stateRoute }),
-        ...(region && { region }),
-        ...(input.startMilepost != null && { startMilepost: input.startMilepost }),
-        ...(input.endMilepost != null && { endMilepost: input.endMilepost }),
-      },
+    const eventCategories = input.eventCategories
+      ?.map((category) => category.trim())
+      .filter(Boolean);
+    const appliedFilters = {
+      ...(stateRoute && { stateRoute }),
+      ...(region && { region }),
+      ...(eventCategories?.length && { eventCategories }),
+      ...(input.startMilepost != null && { startMilepost: input.startMilepost }),
+      ...(input.endMilepost != null && { endMilepost: input.endMilepost }),
+    };
+    const { alerts: fetched, feedCategories } = await getTrafficApiService().searchAlerts(
+      appliedFilters,
       ctx,
     );
 
     // The alerts feed serves one alert set in more than one row order, so a given offset is only
     // reproducible once the rows are ordered here. Alerts with no alertId sort last.
     const matched = fetched.toSorted(byIdThenContent((a) => a.alertId));
-
-    const appliedFilters = {
-      ...(stateRoute && { stateRoute }),
-      ...(region && { region }),
-      ...(input.startMilepost != null && { startMilepost: input.startMilepost }),
-      ...(input.endMilepost != null && { endMilepost: input.endMilepost }),
-    };
 
     // Page the full filtered set so structuredContent and content[] carry the identical
     // page (the service stays filter-only; paging is a tool-handler concern). totalCount
@@ -269,14 +293,13 @@ export const searchAlerts = tool('wsdot_search_alerts', {
 
     if (totalCount === 0) {
       const hasFilters = Object.keys(appliedFilters).length > 0;
-      ctx.enrich.notice(
-        withClampNotice(
-          hasFilters
-            ? 'No alerts matched the applied filters. Try removing the stateRoute, region, or milepost filters to broaden results.'
-            : 'No active highway alerts statewide at this time.',
-          page,
-        ),
-      );
+      const guidance = hasFilters
+        ? 'No alerts matched the applied filters. Try removing one or more filters to broaden results.'
+        : 'No active highway alerts statewide at this time.';
+      const categories = feedCategories.length
+        ? ` Event categories in the statewide feed: ${feedCategories.join(', ')}.`
+        : '';
+      ctx.enrich.notice(withClampNotice(`${guidance}${categories}`, page));
     } else if (alerts.length === 0) {
       ctx.enrich.notice(
         withClampNotice(
@@ -286,7 +309,19 @@ export const searchAlerts = tool('wsdot_search_alerts', {
       );
     } else {
       const shown = `Showing alerts ${offset + 1}–${offset + alerts.length} of ${totalCount}.`;
-      ctx.enrich.notice(withClampNotice(withContinuation(shown, nextOffset), page));
+      const now = Date.now();
+      const pastEndCount = alerts.filter(
+        (a) => a.endTime && endInstant.safeParse(a.endTime).success && Date.parse(a.endTime) < now,
+      ).length;
+      const pastEndNotice =
+        pastEndCount === 1
+          ? ' 1 alert on this page has an end time that has already passed. WSDOT still lists it in the feed.'
+          : pastEndCount > 1
+            ? ` ${pastEndCount} alerts on this page have end times that have already passed. WSDOT still lists them in the feed.`
+            : '';
+      ctx.enrich.notice(
+        withClampNotice(withContinuation(`${shown}${pastEndNotice}`, nextOffset), page),
+      );
     }
 
     return { alerts };

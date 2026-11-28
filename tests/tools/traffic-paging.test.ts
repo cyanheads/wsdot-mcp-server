@@ -92,7 +92,8 @@ const cases: PagingCase[] = [
   {
     name: 'wsdot_search_alerts',
     run: (input) => runToolContract(searchAlerts, input),
-    stub: (rows) => mockService.searchAlerts.mockResolvedValue(rows),
+    stub: (rows) =>
+      mockService.searchAlerts.mockResolvedValue({ alerts: rows, feedCategories: [] }),
     row: (i, textBytes) => ({
       alertId: i,
       headlineDescription: `Alert ${pad(i)}`,
@@ -110,7 +111,7 @@ const cases: PagingCase[] = [
   {
     name: 'wsdot_search_cameras',
     run: (input) => runToolContract(searchCameras, input),
-    stub: (rows) => mockService.searchCameras.mockResolvedValue(rows),
+    stub: (rows) => mockService.searchCameras.mockResolvedValue({ cameras: rows }),
     row: (i, textBytes) => ({
       cameraId: i,
       title: `Cam ${pad(i)}`,

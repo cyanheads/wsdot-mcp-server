@@ -6,7 +6,7 @@
 import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { escapeMarkdownInline } from '@cyanheads/mcp-ts-core/utils';
-import { resolveTripDate } from '@/mcp-server/tools/ferry-trip-rejection.js';
+import { resolveTripDate, tripDateInput } from '@/mcp-server/tools/ferry-trip-rejection.js';
 import { CALL_BUDGET_MS, getFerryApiService } from '@/services/ferry/ferry-service.js';
 
 export const getFerryRoutes = tool('wsdot_get_ferry_routes', {
@@ -15,12 +15,7 @@ export const getFerryRoutes = tool('wsdot_get_ferry_routes', {
     'Returns the main WSF ferry routes operating on a given date, each with the directed terminal pairs it serves that day (terminalPairs) — departing and arriving terminal IDs and names, which are exactly the pairs wsdot_get_ferry_schedule accepts for that date. Route IDs correspond to impactedRouteIds in ferry alerts from wsdot_get_ferry_alerts, though some alert route IDs (seasonal, San Juan interisland, or Sidney B.C.) may not appear in this list. For the full terminal list with coordinates, use wsdot_get_ferry_terminals.',
   annotations: { readOnlyHint: true },
   input: z.object({
-    tripDate: z
-      .string()
-      .optional()
-      .describe(
-        'Date for which to list routes, in ISO 8601 format (YYYY-MM-DD). Defaults to today if omitted.',
-      ),
+    tripDate: tripDateInput,
   }),
   output: z.object({
     routes: z

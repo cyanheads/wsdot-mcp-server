@@ -81,9 +81,8 @@ export interface PageLimitSpec {
  * A paged tool's `limit` input: a positive integer, optional. While clamping (WSDOT_CLAMP_LIMITS
  * unset or true) it advertises no `maximum`, and a larger value reaches the handler for
  * {@link clampPageLimit}. Under WSDOT_CLAMP_LIMITS=false it advertises `maximum` and rejects a
- * larger value with the message `.max()` gives. The flag is read on every check and every schema
- * emission, never at import: `tool()` emits each input schema when its module loads, which under
- * Node is before `.env` is loaded.
+ * larger value with the message `.max()` gives. Validation and schema emission each read the
+ * current flag through {@link clampLimitsEnabled}, including the first emission at module load.
  */
 export function pageLimitSchema(spec: PageLimitSpec) {
   const { defaultLimit, maxLimit, note, unit } = spec;

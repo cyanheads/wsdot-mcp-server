@@ -233,6 +233,8 @@ export interface RawDepartureSpace {
 /** Raw terminal sailing space from upstream API. */
 export interface RawTerminalSailingSpace {
   DepartingSpaces?: RawDepartureSpace[] | null;
+  IsNoFareCollected?: boolean | null;
+  NoFareCollectedMsg?: string | null;
   TerminalID?: number | null;
   TerminalName?: string | null;
 }
@@ -260,6 +262,8 @@ export interface DepartureSpace {
 /** Normalized terminal sailing space. */
 export interface TerminalSailingSpace {
   departingSpaces: DepartureSpace[];
+  isNoFareCollected?: boolean;
+  noFareCollectedMessage?: string;
   terminalId?: number;
   terminalName?: string;
 }

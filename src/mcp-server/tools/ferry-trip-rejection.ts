@@ -7,9 +7,18 @@
  * @module mcp-server/tools/ferry-trip-rejection
  */
 
-import type { Context, TypedFail } from '@cyanheads/mcp-ts-core';
+import { type Context, type TypedFail, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode, McpError } from '@cyanheads/mcp-ts-core/errors';
 import { FerryApiService, getFerryApiService } from '@/services/ferry/ferry-service.js';
+
+/** Optional Pacific service date, preserving blank and date-prefixed values accepted by the tools. */
+export const tripDateInput = z
+  .string()
+  .regex(/^\s*(\d{4}-\d{2}-\d{2}[\s\S]*)?$/, 'Expected a YYYY-MM-DD date.')
+  .optional()
+  .describe(
+    'Pacific service date (YYYY-MM-DD). Defaults to today when omitted or blank. If a timestamp is supplied, uses its date prefix.',
+  );
 
 /**
  * The service day a dated ferry tool looks up: the caller's `tripDate` normalized to `YYYY-MM-DD`,
@@ -23,15 +32,13 @@ export function resolveTripDate(
   tripDate: string | undefined,
   fail: TypedFail<'invalid_date'>,
 ): string {
+  if (!tripDate?.trim()) return FerryApiService.todayFerryDate();
   try {
-    return tripDate?.trim()
-      ? FerryApiService.toFerryDate(tripDate.trim())
-      : FerryApiService.todayFerryDate();
-  } catch {
-    throw fail(
-      'invalid_date',
-      `Invalid date: "${tripDate}". Expected YYYY-MM-DD format (e.g. 2026-05-23).`,
-    );
+    return FerryApiService.toFerryDate(tripDate);
+  } catch (error) {
+    if (!(error instanceof McpError) || error.code !== JsonRpcErrorCode.ValidationError)
+      throw error;
+    throw fail('invalid_date', error.message, undefined, { cause: error });
   }
 }
 

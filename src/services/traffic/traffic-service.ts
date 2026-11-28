@@ -39,6 +39,7 @@ const SERVICE = 'WSDOT Traffic API';
 /** Alert search parameters (client-side filtering against GetAlertsAsJson). */
 export interface AlertSearchParams {
   endMilepost?: number;
+  eventCategories?: readonly string[];
   region?: string;
   startMilepost?: number;
   stateRoute?: string;
@@ -111,12 +112,23 @@ export class TrafficApiService {
     });
   }
 
-  async searchAlerts(params: AlertSearchParams, ctx: Context): Promise<HighwayAlert[]> {
+  async searchAlerts(
+    params: AlertSearchParams,
+    ctx: Context,
+  ): Promise<{ alerts: HighwayAlert[]; feedCategories: string[] }> {
     const result = await this.fetchJson<RawHighwayAlert[]>(
       'HighwayAlerts/HighwayAlertsREST.svc/GetAlertsAsJson',
       ctx,
     );
     let alerts = result.map(normalizeAlert);
+    const feedCategories = [...new Set(alerts.flatMap((a) => a.eventCategory ?? []))].sort();
+
+    if (params.eventCategories) {
+      const categories = new Set(params.eventCategories.map((category) => category.toLowerCase()));
+      alerts = alerts.filter(
+        (a) => a.eventCategory != null && categories.has(a.eventCategory.toLowerCase()),
+      );
+    }
 
     if (params.stateRoute) {
       // Compare route designations (not a roadName substring) so "90" matches I-90 without also
@@ -151,7 +163,7 @@ export class TrafficApiService {
       });
     }
 
-    return alerts;
+    return { alerts, feedCategories };
   }
 
   async getTravelTimes(ctx: Context): Promise<TravelTime[]> {
@@ -239,12 +251,21 @@ export class TrafficApiService {
     }));
   }
 
-  async searchCameras(params: CameraSearchParams, ctx: Context): Promise<Camera[]> {
+  async searchCameras(
+    params: CameraSearchParams,
+    ctx: Context,
+  ): Promise<{ cameras: Camera[]; absentRegion?: string }> {
     const result = await this.fetchJson<RawCamera[]>(
       'HighwayCameras/HighwayCamerasREST.svc/GetCamerasAsJson',
       ctx,
     );
     let cameras = result.map(normalizeCamera);
+    const region = params.region?.toUpperCase();
+    // Check coverage before the other filters can hide cameras in the requested region.
+    if (region) {
+      cameras = cameras.filter((c) => c.region?.toUpperCase() === region);
+      if (cameras.length === 0) return { cameras, absentRegion: region };
+    }
 
     if (params.stateRoute) {
       // Match on the route designation so natural forms ("I-90", "SR 520") and padded/bare numbers
@@ -253,24 +274,22 @@ export class TrafficApiService {
       const target = params.stateRoute;
       cameras = cameras.filter((c) => c.roadName != null && routeMatches(target, c.roadName));
     }
-    if (params.region) {
-      const region = params.region.toUpperCase();
-      cameras = cameras.filter((c) => c.region?.toUpperCase() === region);
-    }
     if (params.startMilepost != null || params.endMilepost != null) {
       // WSDOT places a camera twice: the feed's whole-number milePost and the decimal milepost its
       // title carries, which can lie miles apart. A camera is kept when either falls in the range.
-      // One with no feed milepost is kept whatever its title says, as before the title was read, so
-      // no milepost search returns fewer cameras than the feed value alone selected.
+      // The feed uses airport list positions as mileposts. Exclude those rows even though their
+      // normalized milepost is missing. Other rows with no feed milepost retain their passthrough.
       const min = params.startMilepost ?? Number.NEGATIVE_INFINITY;
       const max = params.endMilepost ?? Number.POSITIVE_INFINITY;
       const inRange = (mp: number | undefined) => mp != null && mp >= min && mp <= max;
       cameras = cameras.filter(
-        (c) => c.milePost == null || inRange(c.milePost) || inRange(c.titleMilePost),
+        (c) =>
+          !isAirportRoad(c.roadName) &&
+          (c.milePost == null || inRange(c.milePost) || inRange(c.titleMilePost)),
       );
     }
 
-    return cameras;
+    return { cameras };
   }
 }
 
@@ -351,8 +370,14 @@ function normalizeAlert(a: RawHighwayAlert): HighwayAlert {
   };
 }
 
+/** WSDOT classifies airport cameras by their road name regardless of the image owner. */
+function isAirportRoad(roadName: string | undefined): boolean {
+  return roadName?.toLowerCase() === 'airports';
+}
+
 function normalizeCamera(c: RawCamera): Camera {
   const loc = c.CameraLocation;
+  const roadName = nonBlank(loc?.RoadName);
   const title = nonBlank(c.Title);
   const titleMilePost = title == null ? undefined : parseTitleMilePost(title);
   return {
@@ -363,9 +388,9 @@ function normalizeCamera(c: RawCamera): Camera {
     ...(c.ImageWidth != null && { imageWidth: c.ImageWidth }),
     ...(c.ImageHeight != null && { imageHeight: c.ImageHeight }),
     ...cameraOwner(c),
-    ...textField('roadName', loc?.RoadName),
+    ...(roadName != null && { roadName }),
     ...textField('direction', loc?.Direction),
-    ...(loc?.MilePost != null && { milePost: loc.MilePost }),
+    ...(loc?.MilePost != null && !isAirportRoad(roadName) && { milePost: loc.MilePost }),
     ...(titleMilePost != null && { titleMilePost }),
     ...textField('region', c.Region),
     ...(loc?.Latitude != null && { latitude: loc.Latitude }),

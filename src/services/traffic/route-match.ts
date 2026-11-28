@@ -18,8 +18,8 @@ const ROUTE_NUMBER = /0*(\d+)([a-z]?)/;
 
 /**
  * A route type sitting immediately before the number, separated only by spaces or hyphens —
- * the prefixes the WSDOT feeds use, plus `ore` for the Oregon routes in the Portland-area camera
- * feed. The leading `[^a-z]` keeps it to a whole word, so the "us" ending "bus" is not a route
+ * including `ore` when WSDOT carries an Oregon route. The leading `[^a-z]` keeps it to a whole
+ * word, so the "us" ending "bus" is not a route
  * type. Any other text in front of the number (a corridor nickname, a word such as "highway")
  * leaves the designation bare, which matches on the number alone rather than dropping the record.
  *

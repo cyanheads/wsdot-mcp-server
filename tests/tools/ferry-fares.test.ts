@@ -455,9 +455,10 @@ describe('wsdot_get_ferry_fares — a failed line-items request fails the call',
     expect(requestedPaths()).not.toContain(`/Schedule/rest/routes/${FARES_TRIP_DATE}`);
   });
 
-  it('rejects a malformed tripDate locally as invalid_date, before any request', async () => {
-    const error = wireError(await call({ ...TRIP, tripDate: '11/13/2026' }));
+  it('rejects an impossible tripDate locally as invalid_date, before any request', async () => {
+    const error = wireError(await call({ ...TRIP, tripDate: '2026-02-30' }));
     expect(error.data).toMatchObject({ reason: 'invalid_date', retryable: false });
+    expect(error.message).toContain('Not a real calendar date');
     expect(http.calls).toHaveLength(0);
   });
 });

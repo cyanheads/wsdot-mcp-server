@@ -32,7 +32,7 @@ Washington State roads and ferries from WSDOT. Check mountain passes, travel tim
 | Tool | Description |
 |:---|:---|
 | `wsdot_get_mountain_passes` | Current conditions for all WA mountain passes: status, road condition, traction laws, temperature, elevation. |
-| `wsdot_search_alerts` | Active highway alerts — incidents, construction, closures — filterable by state route, WSDOT region, and milepost range. |
+| `wsdot_search_alerts` | Active highway alerts — incidents, construction, closures — filterable by route, WSDOT region, milepost range, and event category. |
 | `wsdot_get_travel_times` | Current vs. average travel times for named WA highway corridors (I-5, I-90, SR 520, etc.) with congestion delay. |
 | `wsdot_get_toll_rates` | Dynamic toll rates for WA express lanes and tolled facilities — SR 99, SR 167 HOT, I-405 Express, SR 509, SR 520 — filterable by route. |
 | `wsdot_get_border_waits` | Current vehicle wait times at all WA/Canada land border crossings. |
@@ -68,6 +68,7 @@ Washington State roads and ferries from WSDOT. Check mountain passes, travel tim
 
 - Optional `stateRoute`, `region` (Northwest, Olympic, Southwest, South Central, North Central, Eastern), and `startMilepost` / `endMilepost` — an alert matches when its extent overlaps the range; omit all for every statewide alert. Ordered by `alertId`, paged (default 20; a larger `limit` returns at most 500 with a notice)
 - `headlineDescription` and `extendedDescription` render in `content[]` one line at a time, each trimmed and escaped, with a run of blank lines becoming one paragraph break; the headline's first line is the alert's heading. `structuredContent` keeps the raw text
+- `eventCategories` matches any listed WSDOT category exactly, ignoring case. A filtered search with no matches lists the categories in the feed. Alerts stay on the page after their reported `endTime` while WSDOT still lists them. The notice counts those alerts on the page.
 - An unknown region fails as `invalid_region` and a start above the end as `invalid_milepost_range`, each with a recovery hint
 
 ---
@@ -82,7 +83,7 @@ Washington State roads and ferries from WSDOT. Check mountain passes, travel tim
 ### `wsdot_get_toll_rates` <sub>tool</sub>
 
 - Covers SR 99 (WSDOT Tunnel), SR 167 HOT Lanes, I-405 Express Lanes, the SR 509 tolled segment, and the SR 520 Bridge. Optional `stateRoute` matches the posted designation (`"I-405"`, `"SR 520"`); a route with no tolled facility returns an empty page whose notice names the tolled routes. Paged (default 50; a larger `limit` returns at most 500 with a notice)
-- Each row leads with its `startLocationName → endLocationName` segment. `stateRoute` is the feed's bare zero-padded number (`"099"`) and `travelDirection` the feed's code, which SR 99, SR 509, and SR 520 fix per facility — read direction from the segment's ends
+- On SR 99 and SR 520, the pass and mail rates apply in both directions. SR 509 has separate directional schedules. For an unambiguous pair $2 apart, each row identifies the inferred payment method. `stateRoute` and `travelDirection` retain WSDOT's feed codes.
 
 ---
 
@@ -95,8 +96,8 @@ Washington State roads and ferries from WSDOT. Check mountain passes, travel tim
 
 ### `wsdot_search_cameras` <sub>tool</sub>
 
-- Optional `stateRoute`, `region` code (`NW`, `SW`, `OL`, `ER`, `SC`, `NC`, `OS` for the Oregon TripCheck cameras, `WA` for airport cameras), `startMilepost` / `endMilepost`, and `titleContains` (every word, any order). Ordered by `cameraId`, paged (default 50; a larger `limit` returns at most 500 with a notice)
-- A milepost bound matches the feed's `milePost` or the milepost written in the title (`titleMilePost`); a camera with no `milePost` is always included. On the `Airports` road name, `milePost` is a position in WSDOT's airport list (1 = Anacortes, 4 = Bellingham), not a milepost
+- Optional `stateRoute`, `region` code (`NW`, `SW`, `OL`, `ER`, `SC`, `NC`, `WA` for airport and ferry cameras, and `OS` when available), `startMilepost` / `endMilepost`, and `titleContains` (every word, any order). Ordered by `cameraId`, paged (default 50; a larger `limit` returns at most 500 with a notice)
+- Airport cameras omit `milePost` and are excluded whenever a milepost bound is supplied. Other cameras match either the feed's `milePost` or the title's `titleMilePost`. Cameras outside the `Airports` group with no feed milepost remain included. The notice identifies a requested region absent from the feed.
 - Returns metadata and image URLs, not image bytes. Each image belongs to the owner the camera lists (`owner`, `ownerUrl`), and to WSDOT when none is listed. An unknown region fails as `invalid_region` and a reversed range as `invalid_milepost_range`
 
 ---
@@ -110,7 +111,7 @@ Washington State roads and ferries from WSDOT. Check mountain passes, travel tim
 
 ### `wsdot_get_ferry_routes` <sub>tool</sub>
 
-- Optional `tripDate` (`YYYY-MM-DD`, default today); a date outside the range WSF has published fails as `invalid_date` stating that range
+- Routes, schedules, and fares accept a `YYYY-MM-DD` date prefix, including a timestamp beginning with that date. A blank date selects today in Pacific time. A malformed prefix produces `invalid_arguments`. An impossible calendar date or a date outside WSF’s published window produces `invalid_date`.
 - Each route carries its ID (the `impactedRouteIds` of `wsdot_get_ferry_alerts`), abbreviation, description, and `terminalPairs` — the departing → arriving pairs `wsdot_get_ferry_schedule` and `wsdot_get_ferry_fares` accept that day. The whole call runs under a 50-second deadline; one that spends it fails as `retry_deadline_exceeded` with a retry hint
 
 ---
@@ -145,7 +146,7 @@ Washington State roads and ferries from WSDOT. Check mountain passes, travel tim
 
 - Optional `departingTerminalId` (from `wsdot_get_ferry_terminals`), else every terminal WSF reports space for; paged by terminal (default 5; a larger `limit` returns at most 20 with a notice), with every sailing of a returned terminal included
 - WSF publishes space for select terminals only (12 of 20 on 2026-11-12), and at times for none. A terminal missing from the feed has unconfirmed space rather than a wrong ID: an empty feed and an uncovered terminal ID each return an empty page whose notice says which, the second listing the terminals the feed covers. Departure times carry a `departureLocal` Pacific sibling
-- `driveUpSpaceCount` is the key field — zero means the drive-up lane is full, and an oversubscribed sailing's negative upstream count floors to zero. `arrivingTerminalIds` chains into `wsdot_get_ferry_schedule`
+- `driveUpSpaceCount` floors negative availability to zero. At a terminal flagged `isNoFareCollected`, even a zero is a reservation-based estimate. Read the terminal's `noFareCollectedMessage` before quoting the count. `arrivingTerminalIds` chains into `wsdot_get_ferry_schedule`
 
 ---
 

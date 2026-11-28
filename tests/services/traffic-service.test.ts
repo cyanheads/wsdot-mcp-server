@@ -229,7 +229,7 @@ describe('TrafficApiService — alert normalization', () => {
     ];
     mockFetch.mockResolvedValue(makeResponse(raw));
     const ctx = createMockContext();
-    const alerts = await svc.searchAlerts({}, ctx);
+    const { alerts } = await svc.searchAlerts({}, ctx);
 
     expect(alerts).toHaveLength(1);
     const a = nth(alerts);
@@ -255,7 +255,7 @@ describe('TrafficApiService — alert normalization', () => {
     ];
     mockFetch.mockResolvedValue(makeResponse(raw));
     const ctx = createMockContext();
-    const alerts = await svc.searchAlerts({}, ctx);
+    const { alerts } = await svc.searchAlerts({}, ctx);
     const a = nth(alerts);
     expect(a.alertId).toBe(102);
     expect('headlineDescription' in a).toBe(false);
@@ -274,7 +274,7 @@ describe('TrafficApiService — alert normalization', () => {
       },
     ];
     mockFetch.mockResolvedValue(makeResponse(raw));
-    const a = nth(await svc.searchAlerts({}, createMockContext()));
+    const a = nth((await svc.searchAlerts({}, createMockContext())).alerts);
 
     expect(a.headlineDescription).toBe(
       'Ramp closed near Tacoma. Read the travel advisory (https://content.govdelivery.com/accounts/WADOT/bulletins/420b6e6).',
@@ -296,7 +296,7 @@ describe('TrafficApiService — alert normalization', () => {
       },
     ];
     mockFetch.mockResolvedValue(makeResponse(raw));
-    const a = nth(await svc.searchAlerts({}, createMockContext()));
+    const a = nth((await svc.searchAlerts({}, createMockContext())).alerts);
     expect(a.headlineDescription).toBe(
       'Kansas Street work continues. Project updates (https://www.cityoforting.org/government/project-updates/kansas-street-reconstruction).',
     );
@@ -306,7 +306,7 @@ describe('TrafficApiService — alert normalization', () => {
     const plain = 'All lanes blocked at MP 30.  Expect delays.';
     const raw = [{ AlertID: 705370, HeadlineDescription: plain, ExtendedDescription: plain }];
     mockFetch.mockResolvedValue(makeResponse(raw));
-    const a = nth(await svc.searchAlerts({}, createMockContext()));
+    const a = nth((await svc.searchAlerts({}, createMockContext())).alerts);
     expect(a.headlineDescription).toBe(plain);
     expect(a.extendedDescription).toBe(plain);
   });
@@ -318,7 +318,7 @@ describe('TrafficApiService — alert normalization', () => {
       { AlertID: 705371, HeadlineDescription: 'Real headline.', ExtendedDescription: '' },
     ];
     mockFetch.mockResolvedValue(makeResponse(raw));
-    const a = nth(await svc.searchAlerts({}, createMockContext()));
+    const a = nth((await svc.searchAlerts({}, createMockContext())).alerts);
     expect(a.headlineDescription).toBe('Real headline.');
     expect('extendedDescription' in a).toBe(false);
   });
@@ -347,7 +347,7 @@ describe('TrafficApiService — alert normalization', () => {
     ];
     mockFetch.mockResolvedValue(makeResponse(raw));
     const ctx = createMockContext();
-    const alerts = await svc.searchAlerts({ stateRoute: '090' }, ctx);
+    const { alerts } = await svc.searchAlerts({ stateRoute: '090' }, ctx);
     expect(alerts).toHaveLength(1);
     expect(nth(alerts).alertId).toBe(1);
   });
@@ -359,12 +359,12 @@ describe('TrafficApiService — alert normalization', () => {
     ];
 
     mockFetch.mockResolvedValue(makeResponse(raw));
-    const natural = await svc.searchAlerts({ stateRoute: 'I-90' }, createMockContext());
+    const { alerts: natural } = await svc.searchAlerts({ stateRoute: 'I-90' }, createMockContext());
     expect(natural.map((a) => a.alertId)).toEqual([1]);
 
     // "90" must match I-90 but NOT SR 290 — the old .includes() substring bug.
     mockFetch.mockResolvedValue(makeResponse(raw));
-    const bare = await svc.searchAlerts({ stateRoute: '90' }, createMockContext());
+    const { alerts: bare } = await svc.searchAlerts({ stateRoute: '90' }, createMockContext());
     expect(bare.map((a) => a.alertId)).toEqual([1]);
   });
 
@@ -377,7 +377,7 @@ describe('TrafficApiService — alert normalization', () => {
       },
     ];
     mockFetch.mockResolvedValue(makeResponse(raw));
-    const alerts = await svc.searchAlerts({ stateRoute: '520' }, createMockContext());
+    const { alerts } = await svc.searchAlerts({ stateRoute: '520' }, createMockContext());
     expect(alerts.map((a) => a.alertId)).toEqual([7]);
   });
 
@@ -388,7 +388,7 @@ describe('TrafficApiService — alert normalization', () => {
     ];
     mockFetch.mockResolvedValue(makeResponse(raw));
     const ctx = createMockContext();
-    const alerts = await svc.searchAlerts({ region: 'northwest' }, ctx);
+    const { alerts } = await svc.searchAlerts({ region: 'northwest' }, ctx);
     expect(alerts).toHaveLength(1);
     expect(nth(alerts).alertId).toBe(1);
   });
@@ -404,17 +404,23 @@ describe('TrafficApiService — alert normalization', () => {
 
     mockFetch.mockResolvedValue(makeResponse(raw));
     expect(
-      (await svc.searchAlerts({ stateRoute: 'I-5' }, createMockContext())).map((a) => a.alertId),
+      (await svc.searchAlerts({ stateRoute: 'I-5' }, createMockContext())).alerts.map(
+        (a) => a.alertId,
+      ),
     ).toEqual([1]);
 
     mockFetch.mockResolvedValue(makeResponse(raw));
     expect(
-      (await svc.searchAlerts({ stateRoute: 'SR 26' }, createMockContext())).map((a) => a.alertId),
+      (await svc.searchAlerts({ stateRoute: 'SR 26' }, createMockContext())).alerts.map(
+        (a) => a.alertId,
+      ),
     ).toEqual([2]);
 
     mockFetch.mockResolvedValue(makeResponse(raw));
     expect(
-      (await svc.searchAlerts({ stateRoute: 'SR 520' }, createMockContext())).map((a) => a.alertId),
+      (await svc.searchAlerts({ stateRoute: 'SR 520' }, createMockContext())).alerts.map(
+        (a) => a.alertId,
+      ),
     ).toEqual([3]);
   });
 
@@ -425,7 +431,7 @@ describe('TrafficApiService — alert normalization', () => {
     ];
     mockFetch.mockResolvedValue(makeResponse(raw));
     const ctx = createMockContext();
-    const alerts = await svc.searchAlerts({ startMilepost: 5, endMilepost: 50 }, ctx);
+    const { alerts } = await svc.searchAlerts({ startMilepost: 5, endMilepost: 50 }, ctx);
     expect(alerts).toHaveLength(1);
     expect(nth(alerts).alertId).toBe(1);
   });
@@ -442,20 +448,22 @@ describe('TrafficApiService — alert normalization', () => {
 
     mockFetch.mockResolvedValue(makeResponse(raw));
     expect(
-      (await svc.searchAlerts({ startMilepost: 20 }, createMockContext())).map((a) => a.alertId),
+      (await svc.searchAlerts({ startMilepost: 20 }, createMockContext())).alerts.map(
+        (a) => a.alertId,
+      ),
     ).toEqual([1]);
 
     mockFetch.mockResolvedValue(makeResponse(raw));
     expect(
-      (await svc.searchAlerts({ startMilepost: 20, endMilepost: 25 }, createMockContext())).map(
-        (a) => a.alertId,
-      ),
+      (
+        await svc.searchAlerts({ startMilepost: 20, endMilepost: 25 }, createMockContext())
+      ).alerts.map((a) => a.alertId),
     ).toEqual([1]);
 
     // An extent wholly outside the range is still excluded.
     mockFetch.mockResolvedValue(makeResponse(raw));
     expect(
-      await svc.searchAlerts({ startMilepost: 40, endMilepost: 50 }, createMockContext()),
+      (await svc.searchAlerts({ startMilepost: 40, endMilepost: 50 }, createMockContext())).alerts,
     ).toEqual([]);
   });
 
@@ -471,13 +479,13 @@ describe('TrafficApiService — alert normalization', () => {
 
     mockFetch.mockResolvedValue(makeResponse(raw));
     expect(
-      (await svc.searchAlerts({ startMilepost: 20, endMilepost: 25 }, createMockContext())).map(
-        (a) => a.alertId,
-      ),
+      (
+        await svc.searchAlerts({ startMilepost: 20, endMilepost: 25 }, createMockContext())
+      ).alerts.map((a) => a.alertId),
     ).toEqual([2]);
 
     mockFetch.mockResolvedValue(makeResponse(raw));
-    expect(await svc.searchAlerts({ endMilepost: 5 }, createMockContext())).toEqual([]);
+    expect((await svc.searchAlerts({ endMilepost: 5 }, createMockContext())).alerts).toEqual([]);
   });
 
   it('treats an unpopulated end location as absent, not as an extent reaching MP 0', async () => {
@@ -503,22 +511,24 @@ describe('TrafficApiService — alert normalization', () => {
     ];
 
     mockFetch.mockResolvedValue(makeResponse(raw));
-    const alert = nth(await svc.searchAlerts({}, createMockContext()));
+    const alert = nth((await svc.searchAlerts({}, createMockContext())).alerts);
     expect(alert.endRoadwayLocation).toEqual({ roadName: '101', direction: 'B' });
 
     mockFetch.mockResolvedValue(makeResponse(raw));
     expect(
-      (await svc.searchAlerts({ startMilepost: 160 }, createMockContext())).map((a) => a.alertId),
+      (await svc.searchAlerts({ startMilepost: 160 }, createMockContext())).alerts.map(
+        (a) => a.alertId,
+      ),
     ).toEqual([3]);
 
     mockFetch.mockResolvedValue(makeResponse(raw));
-    expect(await svc.searchAlerts({ endMilepost: 50 }, createMockContext())).toEqual([]);
+    expect((await svc.searchAlerts({ endMilepost: 50 }, createMockContext())).alerts).toEqual([]);
   });
 
   it('keeps an alert reporting no milepost at all', async () => {
     const raw = [{ AlertID: 4, StartRoadwayLocation: { RoadName: '005' } }];
     mockFetch.mockResolvedValue(makeResponse(raw));
-    const alerts = await svc.searchAlerts(
+    const { alerts } = await svc.searchAlerts(
       { startMilepost: 20, endMilepost: 25 },
       createMockContext(),
     );
@@ -793,7 +803,7 @@ describe('TrafficApiService — camera normalization', () => {
     ];
     mockFetch.mockResolvedValue(makeResponse(raw));
     const ctx = createMockContext();
-    const cameras = await svc.searchCameras({}, ctx);
+    const { cameras } = await svc.searchCameras({}, ctx);
 
     expect(cameras).toHaveLength(1);
     const c = nth(cameras);
@@ -818,7 +828,7 @@ describe('TrafficApiService — camera normalization', () => {
     const raw = [{ CameraID: null, Title: null, ImageURL: null, CameraLocation: null }];
     mockFetch.mockResolvedValue(makeResponse(raw));
     const ctx = createMockContext();
-    const cameras = await svc.searchCameras({}, ctx);
+    const { cameras } = await svc.searchCameras({}, ctx);
     expect('cameraId' in nth(cameras)).toBe(false);
     expect('title' in nth(cameras)).toBe(false);
     expect('imageUrl' in nth(cameras)).toBe(false);
@@ -862,7 +872,7 @@ describe('TrafficApiService — camera normalization', () => {
     ];
     mockFetch.mockResolvedValue(makeResponse(raw));
     const ctx = createMockContext();
-    const cameras = await svc.searchCameras({ stateRoute: '090' }, ctx);
+    const { cameras } = await svc.searchCameras({ stateRoute: '090' }, ctx);
     expect(cameras).toHaveLength(1);
     expect(nth(cameras).cameraId).toBe(1);
   });
@@ -875,11 +885,14 @@ describe('TrafficApiService — camera normalization', () => {
     ];
 
     mockFetch.mockResolvedValue(makeResponse(raw));
-    const i90 = await svc.searchCameras({ stateRoute: 'I-90' }, createMockContext());
+    const { cameras: i90 } = await svc.searchCameras({ stateRoute: 'I-90' }, createMockContext());
     expect(i90.map((c) => c.cameraId)).toEqual([1]);
 
     mockFetch.mockResolvedValue(makeResponse(raw));
-    const sr520 = await svc.searchCameras({ stateRoute: 'SR 520' }, createMockContext());
+    const { cameras: sr520 } = await svc.searchCameras(
+      { stateRoute: 'SR 520' },
+      createMockContext(),
+    );
     expect(sr520.map((c) => c.cameraId)).toEqual([2]);
   });
 
@@ -892,21 +905,21 @@ describe('TrafficApiService — camera normalization', () => {
     ];
 
     mockFetch.mockResolvedValue(makeResponse(raw));
-    const sr26 = await svc.searchCameras({ stateRoute: 'SR 26' }, createMockContext());
+    const { cameras: sr26 } = await svc.searchCameras({ stateRoute: 'SR 26' }, createMockContext());
     expect(sr26.map((c) => c.cameraId)).toEqual([1]);
 
     mockFetch.mockResolvedValue(makeResponse(raw));
-    const us26 = await svc.searchCameras({ stateRoute: 'US 26' }, createMockContext());
+    const { cameras: us26 } = await svc.searchCameras({ stateRoute: 'US 26' }, createMockContext());
     expect(us26.map((c) => c.cameraId)).toEqual([2]);
 
     // A lettered suffix is part of the route number, so US 97 does not pull in US 97A.
     mockFetch.mockResolvedValue(makeResponse(raw));
-    const us97 = await svc.searchCameras({ stateRoute: 'US 97' }, createMockContext());
+    const { cameras: us97 } = await svc.searchCameras({ stateRoute: 'US 97' }, createMockContext());
     expect(us97.map((c) => c.cameraId)).toEqual([3]);
 
     // A bare number carries no route type, so it still returns both 26s.
     mockFetch.mockResolvedValue(makeResponse(raw));
-    const bare26 = await svc.searchCameras({ stateRoute: '26' }, createMockContext());
+    const { cameras: bare26 } = await svc.searchCameras({ stateRoute: '26' }, createMockContext());
     expect(bare26.map((c) => c.cameraId)).toEqual([1, 2]);
   });
 
@@ -916,7 +929,7 @@ describe('TrafficApiService — camera normalization', () => {
       { CameraID: 2, CameraLocation: { RoadName: 'SR 290' } },
     ];
     mockFetch.mockResolvedValue(makeResponse(raw));
-    const cameras = await svc.searchCameras({ stateRoute: '90' }, createMockContext());
+    const { cameras } = await svc.searchCameras({ stateRoute: '90' }, createMockContext());
     expect(cameras.map((c) => c.cameraId)).toEqual([1]);
   });
 
@@ -927,7 +940,7 @@ describe('TrafficApiService — camera normalization', () => {
     ];
     mockFetch.mockResolvedValue(makeResponse(raw));
     const ctx = createMockContext();
-    const cameras = await svc.searchCameras({ region: 'nw' }, ctx);
+    const { cameras } = await svc.searchCameras({ region: 'nw' }, ctx);
     expect(cameras).toHaveLength(1);
     expect(nth(cameras).cameraId).toBe(1);
   });
@@ -959,7 +972,7 @@ describe('TrafficApiService — camera normalization', () => {
     ];
     mockFetch.mockResolvedValue(makeResponse(raw));
     const ctx = createMockContext();
-    const cameras = await svc.searchCameras({ startMilepost: 5, endMilepost: 50 }, ctx);
+    const { cameras } = await svc.searchCameras({ startMilepost: 5, endMilepost: 50 }, ctx);
     expect(cameras).toHaveLength(1);
     expect(nth(cameras).cameraId).toBe(1);
   });
@@ -972,7 +985,7 @@ describe('TrafficApiService — camera normalization', () => {
     ];
     const idsFor = async (params: CameraSearchParams) => {
       mockFetch.mockResolvedValue(makeResponse(raw));
-      return (await svc.searchCameras(params, createMockContext())).map((c) => c.cameraId);
+      return (await svc.searchCameras(params, createMockContext())).cameras.map((c) => c.cameraId);
     };
     expect(await idsFor({ startMilepost: 5, endMilepost: 50 })).toEqual([1, 3]);
     expect(await idsFor({ startMilepost: 50 })).toEqual([2, 3]);
@@ -1029,7 +1042,7 @@ describe('TrafficApiService — camera owner', () => {
     ],
   ])('maps %s', async (_label, raw, expected) => {
     mockFetch.mockResolvedValue(makeResponse([{ CameraID: 1, ...raw }]));
-    expect(await svc.searchCameras({}, createMockContext())).toEqual([
+    expect((await svc.searchCameras({}, createMockContext())).cameras).toEqual([
       { cameraId: 1, ...expected },
     ]);
   });
@@ -1059,7 +1072,7 @@ describe('TrafficApiService — camera title milepost', () => {
     ['I-90 at Exit 52: Snoqualmie', undefined],
   ])('reads %j as %j', async (Title, expected) => {
     mockFetch.mockResolvedValue(makeResponse([{ CameraID: 1, Title }]));
-    const camera = nth(await svc.searchCameras({}, createMockContext()));
+    const camera = nth((await svc.searchCameras({}, createMockContext())).cameras);
     expect(camera).toEqual({
       cameraId: 1,
       title: Title,
@@ -1069,7 +1082,7 @@ describe('TrafficApiService — camera title milepost', () => {
 
   it('carries no title milepost for a camera with no title', async () => {
     mockFetch.mockResolvedValue(makeResponse([{ CameraID: 1, Title: null }]));
-    expect(await svc.searchCameras({}, createMockContext())).toEqual([{ cameraId: 1 }]);
+    expect((await svc.searchCameras({}, createMockContext())).cameras).toEqual([{ cameraId: 1 }]);
   });
 });
 
@@ -1097,7 +1110,7 @@ describe('TrafficApiService — camera milepost filter reads both WSDOT milepost
 
   const idsFor = async (raw: object[], params: CameraSearchParams) => {
     mockFetch.mockResolvedValue(makeResponse(raw));
-    return (await svc.searchCameras(params, createMockContext())).map((c) => c.cameraId);
+    return (await svc.searchCameras(params, createMockContext())).cameras.map((c) => c.cameraId);
   };
 
   it.each([
@@ -1154,7 +1167,7 @@ describe('TrafficApiService — camera milepost filter reads both WSDOT milepost
       titles.map((title, j) => cam(i * titles.length + j + 1, title, 'I-90', mp)),
     );
     mockFetch.mockResolvedValue(makeResponse(raw));
-    const all = await svc.searchCameras({}, createMockContext());
+    const { cameras: all } = await svc.searchCameras({}, createMockContext());
     expect(all).toHaveLength(49);
 
     const bounds = [undefined, 0, 0.2, 4, 50, 119, 200, 220, 300];
@@ -1278,7 +1291,7 @@ describe('TrafficApiService — blank and padded upstream strings', () => {
 
     it('highway alerts, roadway locations included', async () => {
       mockFetch.mockResolvedValue(makeResponse(feeds.alerts));
-      expect(await svc.searchAlerts({}, createMockContext())).toEqual([
+      expect((await svc.searchAlerts({}, createMockContext())).alerts).toEqual([
         {
           alertId: 1,
           startRoadwayLocation: { milePost: 5 },
@@ -1308,7 +1321,7 @@ describe('TrafficApiService — blank and padded upstream strings', () => {
 
     it('cameras', async () => {
       mockFetch.mockResolvedValue(makeResponse(feeds.cameras));
-      expect(await svc.searchCameras({}, createMockContext())).toEqual([
+      expect((await svc.searchCameras({}, createMockContext())).cameras).toEqual([
         { cameraId: 1, milePost: 3 },
       ]);
     });
@@ -1345,7 +1358,7 @@ describe('TrafficApiService — blank and padded upstream strings', () => {
       { AlertID: 3, HeadlineDescription: '<p> </p><br />', ExtendedDescription: '&nbsp;' },
     ];
     mockFetch.mockResolvedValue(makeResponse(raw));
-    expect(await svc.searchAlerts({}, createMockContext())).toEqual([{ alertId: 3 }]);
+    expect((await svc.searchAlerts({}, createMockContext())).alerts).toEqual([{ alertId: 3 }]);
   });
 
   it('trims padded values at the ends, keeping internal whitespace and line breaks', async () => {
@@ -1371,7 +1384,7 @@ describe('TrafficApiService — blank and padded upstream strings', () => {
         },
       ]),
     );
-    const alert = nth(await svc.searchAlerts({}, createMockContext()));
+    const alert = nth((await svc.searchAlerts({}, createMockContext())).alerts);
     expect(alert.headlineDescription).toBe('Lane closed.\n  Expect  delays.');
     expect(alert.startRoadwayLocation).toEqual({ roadName: '005', direction: 'N' });
 
@@ -1384,7 +1397,7 @@ describe('TrafficApiService — blank and padded upstream strings', () => {
         },
       ]),
     );
-    const camera = nth(await svc.searchCameras({}, createMockContext()));
+    const camera = nth((await svc.searchCameras({}, createMockContext())).cameras);
     expect(camera.title).toBe('I-405 at MP 27.8: 210th St SE, SB');
     expect(camera.roadName).toBe('ORE217');
   });
@@ -1396,7 +1409,7 @@ describe('TrafficApiService — blank and padded upstream strings', () => {
         { CameraID: 2, CameraLocation: { RoadName: 'I-5' } },
       ]),
     );
-    const cameras = await svc.searchCameras({ stateRoute: '217' }, createMockContext());
+    const { cameras } = await svc.searchCameras({ stateRoute: '217' }, createMockContext());
     expect(cameras.map((c) => c.cameraId)).toEqual([1]);
   });
 });

@@ -19,6 +19,7 @@ import {
 } from '@/mcp-server/tools/paging.js';
 import { routeMatches } from '@/services/traffic/route-match.js';
 import { getTrafficApiService } from '@/services/traffic/traffic-service.js';
+import type { TollRate } from '@/services/traffic/types.js';
 
 const LIMIT: PageLimitSpec = {
   tool: 'wsdot_get_toll_rates',
@@ -40,6 +41,53 @@ function routeDesignation(stateRoute: string): string {
   return INTERSTATE_ROUTE_NUMBERS.has(number) ? `I-${number}` : `SR ${number}`;
 }
 
+const BIDIRECTIONAL_TOLL_ROUTES = new Set(['SR 99', 'SR 520']);
+const BIDIRECTIONAL_NOTICE = 'On SR 99 and SR 520, toll rates apply in both directions.';
+const MAIL_SURCHARGE_CENTS = 200;
+const PAYMENT_METHODS = ['Good To Go', 'Pay By Mail'] as const;
+
+/** Recover whole cents from the service's dollar value, with an exact round trip. */
+function wholeCents(dollars: number | undefined): number | undefined {
+  if (dollars == null || dollars < 0) return undefined;
+  const cents = Math.round(dollars * 100);
+  return Number.isSafeInteger(cents) && cents / 100 === dollars ? cents : undefined;
+}
+
+/**
+ * Count every row with a known span, even one without a price, so a sparse third row
+ * prevents a guess. Match SR 509 by ordered endpoints because its rates vary by direction.
+ */
+function inferPaymentMethods(rates: TollRate[]): z.infer<typeof TollRateSchema>[] {
+  const groups = new Map<string, number[]>();
+  for (const [index, rate] of rates.entries()) {
+    const { stateRoute, startMilepost, endMilepost } = rate;
+    if (!stateRoute || startMilepost == null || endMilepost == null) continue;
+    const route = routeDesignation(stateRoute);
+    const bidirectional = BIDIRECTIONAL_TOLL_ROUTES.has(route);
+    if (!bidirectional && route !== 'SR 509') continue;
+    const [start, end] =
+      bidirectional && startMilepost > endMilepost
+        ? [endMilepost, startMilepost]
+        : [startMilepost, endMilepost];
+    const key = `${route}:${start}:${end}`;
+    const group = groups.get(key);
+    if (group) group.push(index);
+    else groups.set(key, [index]);
+  }
+  const inferred: z.infer<typeof TollRateSchema>[] = [...rates];
+  for (const group of groups.values()) {
+    const [first, second, extra] = group;
+    if (first == null || second == null || extra != null) continue;
+    const a = wholeCents(rates[first]?.tollRateInDollars);
+    const b = wholeCents(rates[second]?.tollRateInDollars);
+    if (a == null || b == null || Math.abs(a - b) !== MAIL_SURCHARGE_CENTS) continue;
+    const [pass, mail] = a < b ? [first, second] : [second, first];
+    inferred[pass] = { ...rates[pass], inferredPaymentMethod: PAYMENT_METHODS[0] };
+    inferred[mail] = { ...rates[mail], inferredPaymentMethod: PAYMENT_METHODS[1] };
+  }
+  return inferred;
+}
+
 const TollRateSchema = z
   .object({
     tripName: z.string().optional().describe('Name of the tolled trip or lane segment.'),
@@ -53,14 +101,20 @@ const TollRateSchema = z
       .string()
       .optional()
       .describe(
-        'Direction code the feed assigns the toll trip: N, S, E, or W. On SR 99, SR 509, and SR 520 it is one fixed code per facility (S, S, and E) although trips run both ways, so read the direction of travel from the segment ends — startLocationName/endLocationName and startMilepost → endMilepost — not from this code.',
+        'Raw direction code the feed assigns the toll trip: N, S, E, or W. SR 99, SR 509, and SR 520 each carry one fixed code (S, S, and E). SR 99 and SR 520 rates apply in both directions. On SR 509 the ordered mileposts distinguish the directions.',
       ),
-    startMilepost: z.number().optional().describe('Starting milepost of the toll segment.'),
-    endMilepost: z.number().optional().describe('Ending milepost of the toll segment.'),
+    startMilepost: z.number().optional().describe('Starting milepost as reported by the feed.'),
+    endMilepost: z.number().optional().describe('Ending milepost as reported by the feed.'),
     tollRateInDollars: z.number().optional().describe('Current toll rate in US dollars.'),
+    inferredPaymentMethod: z
+      .enum(PAYMENT_METHODS)
+      .optional()
+      .describe(
+        'Payment method inferred for SR 99, SR 509, or SR 520 when two rates for the same span differ by exactly $2. Good To Go is the lower rate and Pay By Mail is the higher rate. Omitted when no unambiguous pair exists.',
+      ),
     message: z.string().optional().describe('Dynamic message associated with this toll.'),
-    startLocationName: z.string().optional().describe('Human-readable start location name.'),
-    endLocationName: z.string().optional().describe('Human-readable end location name.'),
+    startLocationName: z.string().optional().describe('Feed label for the starting endpoint.'),
+    endLocationName: z.string().optional().describe('Feed label for the ending endpoint.'),
     startLatitude: z.number().optional().describe('Latitude of the segment start point.'),
     startLongitude: z.number().optional().describe('Longitude of the segment start point.'),
     endLatitude: z.number().optional().describe('Latitude of the segment end point.'),
@@ -71,7 +125,7 @@ const TollRateSchema = z
 
 export const getTollRates = tool('wsdot_get_toll_rates', {
   title: 'Get Toll Rates',
-  description: `Returns current dynamic toll rates for WA express lanes and tolled facilities: SR 99 (WSDOT Tunnel), SR 167 HOT Lanes, I-405 Express Lanes, SR 509 tolled segment, and the SR 520 Bridge. Rates are time-banded and change dynamically based on traffic conditions. Filter to one facility with stateRoute ("SR 520", "520", "I-405", or "405" all work). Each row reports stateRoute as the bare, zero-padded number the feed carries ("099", "405") — the posted designation is in the rendered text. Results are paged — pass offset/limit to page through the matching set.`,
+  description: `Returns current toll rates for SR 99, SR 167, I-405, SR 509, and SR 520. Filter to one facility with stateRoute ("SR 520", "520", "I-405", or "405") and use offset/limit to page through matches. Each row keeps the feed's bare route number ("099", "405"). On SR 99, SR 509, and SR 520, an unambiguous pair $2 apart gets inferred Good To Go and Pay By Mail labels. SR 99 and SR 520 prices apply in both directions, while SR 509 prices can differ by direction.`,
   annotations: { readOnlyHint: true },
   input: z.object({
     stateRoute: z
@@ -116,7 +170,7 @@ export const getTollRates = tool('wsdot_get_toll_rates', {
       .string()
       .optional()
       .describe(
-        'Informational note about the page window, or guidance when no toll rate data is available, the route has no tolled facility, or the offset ran past the end. Ends with the applied limit when a larger one was clamped.',
+        'Page window and any bidirectional pricing note, or guidance when no data is available, the route has no tolled facility, or the offset ran past the end. Ends with the applied limit when a larger one was clamped.',
       ),
   },
 
@@ -168,7 +222,8 @@ export const getTollRates = tool('wsdot_get_toll_rates', {
     const totalCount = matched.length;
     const offset = input.offset ?? 0;
     const page = clampPageLimit(LIMIT, input.limit, ctx);
-    const { rows: rates, hasMore, nextOffset } = slicePage(matched, offset, page.limit);
+    const labeledRates = inferPaymentMethods(matched);
+    const { rows: rates, hasMore, nextOffset } = slicePage(labeledRates, offset, page.limit);
 
     ctx.log.info('Toll rates fetched', {
       totalCount,
@@ -215,7 +270,11 @@ export const getTollRates = tool('wsdot_get_toll_rates', {
         ),
       );
     } else {
-      const shown = `Showing toll rates ${offset + 1}–${offset + rates.length} of ${totalCount}.`;
+      const bidirectional = rates.some(
+        (rate) =>
+          rate.stateRoute && BIDIRECTIONAL_TOLL_ROUTES.has(routeDesignation(rate.stateRoute)),
+      );
+      const shown = `Showing toll rates ${offset + 1}–${offset + rates.length} of ${totalCount}.${bidirectional ? ` ${BIDIRECTIONAL_NOTICE}` : ''}`;
       ctx.enrich.notice(withClampNotice(withContinuation(shown, nextOffset), page));
     }
 
@@ -235,17 +294,30 @@ function renderTollRate(r: z.infer<typeof TollRateSchema>): string {
   // tripName is an opaque upstream key ("099tp03268"); the endpoint names read as a segment,
   // so they lead. A segment whose ends carry the same name collapses to one.
   const ends = [r.startLocationName, r.endLocationName].filter(Boolean);
-  const segment = [...new Set(ends)].join(' → ');
+  const route = r.stateRoute ? routeDesignation(r.stateRoute) : undefined;
+  const bidirectional = route != null && BIDIRECTIONAL_TOLL_ROUTES.has(route);
+  const fixedDirectionCode = bidirectional || route === 'SR 509';
+  const segment = [...new Set(ends)].join(bidirectional ? ' ↔ ' : ' → ');
   const lines = [`### ${escapeMarkdownInline(segment || r.tripName || 'Toll segment')}`];
   if (r.tripName) lines.push(`**Trip:** ${escapeMarkdownInline(r.tripName)}`);
-  if (r.stateRoute)
-    lines.push(`**Route:** ${escapeMarkdownInline(routeDesignation(r.stateRoute))}`);
-  if (r.travelDirection) lines.push(`**Direction:** ${escapeMarkdownInline(r.travelDirection)}`);
-  if (r.startLocationName) lines.push(`**From:** ${escapeMarkdownInline(r.startLocationName)}`);
-  if (r.endLocationName) lines.push(`**To:** ${escapeMarkdownInline(r.endLocationName)}`);
+  if (route) lines.push(`**Route:** ${escapeMarkdownInline(route)}`);
+  if (r.travelDirection)
+    lines.push(
+      `**${fixedDirectionCode ? 'Feed Direction Code' : 'Direction'}:** ${escapeMarkdownInline(r.travelDirection)}`,
+    );
+  if (r.startLocationName)
+    lines.push(
+      `**${fixedDirectionCode ? 'Feed Start' : 'From'}:** ${escapeMarkdownInline(r.startLocationName)}`,
+    );
+  if (r.endLocationName)
+    lines.push(
+      `**${fixedDirectionCode ? 'Feed End' : 'To'}:** ${escapeMarkdownInline(r.endLocationName)}`,
+    );
   if (r.startMilepost != null) lines.push(`**Start MP:** ${r.startMilepost}`);
   if (r.endMilepost != null) lines.push(`**End MP:** ${r.endMilepost}`);
   if (r.tollRateInDollars != null) lines.push(`**Rate:** $${r.tollRateInDollars.toFixed(2)}`);
+  if (r.inferredPaymentMethod)
+    lines.push(`**Inferred Payment Method:** ${r.inferredPaymentMethod}`);
   if (r.message) lines.push(`**Message:** ${escapeMarkdownInline(r.message)}`);
   const startCoords = coordinatePair(r.startLatitude, r.startLongitude);
   if (startCoords) lines.push(`**Start Coords:** ${startCoords}`);

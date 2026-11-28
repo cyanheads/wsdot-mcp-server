@@ -4,7 +4,7 @@ description: Plan Washington ferry trips with wsdot_* tools when a next-sailing,
 license: Apache-2.0
 metadata:
   author: "cyanheads"
-  version: "1.0"
+  version: "1.1"
 ---
 
 ## Scope
@@ -17,7 +17,7 @@ Use WSDOT's ferry tools for published sailings and current operating conditions.
 - Read each candidate sailing's resolved annotations and the pair-wide sailing notes before recommending it for a car. Do not infer vehicle eligibility from a loading-rule number alone.
 - Check ferry alerts before claiming a scheduled sailing will run. Read the full bulletin body for replacements and restrictions, include fleet-wide alerts, and retain unresolved route IDs as unresolved coverage. A date's route list does not cover every seasonal or interisland alert ID.
 - Match live space to the departure and intended destination IDs. An itinerary label can name multiple stops or the departure terminal; it does not identify the destination by itself.
-- Keep cancellation state and space-reporting flags with the counts. A missing or unreported count does not mean zero, and a positive count is a current observation rather than a boarding guarantee.
+- Keep cancellation state and space-reporting flags with the counts. When `isNoFareCollected` is true, quote drive-up availability as a reservation-based estimate and include WSF's `noFareCollectedMessage` when present. This also applies when the estimate is zero. Treat a missing count as unknown.
 - WSF reports space for select terminals only, and at times for none. A departure terminal with no space rows has unconfirmed space, not a full lane and not a wrong ID; say so and fall back to the schedule and alerts.
 - Read the fare result's collection statement before quoting any line that reads 0. WSF collects most fares at one terminal only, so 0 usually means this leg's departing terminal does not collect that fare, not that travel is free; query the reverse direction to find where it is charged. A round-trip total starts at the departing terminal and follows the same rule.
 - Quote a sailing's clock time from its Pacific-time sibling, not the UTC value: a late-evening sailing's UTC time carries the next calendar date.

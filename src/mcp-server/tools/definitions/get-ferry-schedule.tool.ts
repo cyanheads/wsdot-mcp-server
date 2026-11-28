@@ -6,7 +6,11 @@
 import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { escapeMarkdownInline } from '@cyanheads/mcp-ts-core/utils';
-import { resolveTripDate, tripLookupFailure } from '@/mcp-server/tools/ferry-trip-rejection.js';
+import {
+  resolveTripDate,
+  tripDateInput,
+  tripLookupFailure,
+} from '@/mcp-server/tools/ferry-trip-rejection.js';
 import { localThenUtc } from '@/mcp-server/tools/local-time.js';
 import { CALL_BUDGET_MS, getFerryApiService } from '@/services/ferry/ferry-service.js';
 import type { FerrySchedule } from '@/services/ferry/types.js';
@@ -28,10 +32,7 @@ export const getFerrySchedule = tool('wsdot_get_ferry_schedule', {
       .int()
       .positive()
       .describe('Numeric ID of the arriving terminal.'),
-    tripDate: z
-      .string()
-      .optional()
-      .describe('Date in ISO 8601 format (YYYY-MM-DD). Defaults to today if omitted.'),
+    tripDate: tripDateInput,
     remainingOnly: z
       .boolean()
       .optional()

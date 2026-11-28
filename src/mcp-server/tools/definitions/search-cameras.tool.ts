@@ -27,7 +27,7 @@ const LIMIT: PageLimitSpec = {
   maxLimit: 500,
 };
 
-/** The region codes the camera feed carries in `Region`. */
+/** Accepted camera region codes, independent of current feed coverage. */
 const REGIONS = ['ER', 'NC', 'NW', 'OL', 'OS', 'SC', 'SW', 'WA'];
 
 const CameraSchema = z
@@ -64,7 +64,7 @@ const CameraSchema = z
       .number()
       .optional()
       .describe(
-        "The feed's milepost for the camera, a whole number. It can differ from titleMilePost by more than a mile; the milepost bounds match either value. On the Airports road name it is the airport's position in WSDOT's airport list (1 = Anacortes, 4 = Bellingham), not a milepost.",
+        "The feed's milepost for the camera, a whole number. It can differ from titleMilePost by more than a mile; the milepost bounds match either value. Absent for airport cameras.",
       ),
     titleMilePost: z
       .number()
@@ -95,19 +95,19 @@ export const searchCameras = tool('wsdot_search_cameras', {
       .max(MAX_FILTER_LENGTH)
       .optional()
       .describe(
-        'WSDOT region code: NW (Northwest), SW (Southwest), OL (Olympic), ER (Eastern), SC (South Central), NC (North Central), OS (Oregon — the TripCheck cameras around Portland), or WA (airport cameras plus a few ferry-terminal cameras — most ferry-terminal cameras sit in NW and OL). Matching is case-insensitive; any other value is rejected. These are codes, not the region names wsdot_search_alerts takes.',
+        'WSDOT region code: NW (Northwest), SW (Southwest), OL (Olympic), ER (Eastern), SC (South Central), NC (North Central), or WA (airport cameras plus a few ferry-terminal cameras; most ferry-terminal cameras are in NW and OL). OS is accepted and currently has no cameras in the feed. Matching is case-insensitive. wsdot_search_alerts takes region names instead.',
       ),
     startMilepost: z
       .number()
       .optional()
       .describe(
-        "Start of the milepost range to filter cameras. A camera matches when its feed milepost (milePost) or the milepost in its title (titleMilePost) lies in the range; the two can differ by miles. A camera reporting no milePost is always included. Either bound may be given alone; when both are given, startMilepost must not exceed endMilepost. On the Airports road name, milePost is the airport's position in WSDOT's airport list (1 = Anacortes, 4 = Bellingham), not a milepost.",
+        'Start of the milepost range. A camera matches when its feed milepost (milePost) or title milepost (titleMilePost) lies in the range; the two can differ by miles. A camera with no feed milepost is included unless it is an airport camera. Either bound may be given alone; when both are given, startMilepost must not exceed endMilepost.',
       ),
     endMilepost: z
       .number()
       .optional()
       .describe(
-        'End of the milepost range to filter cameras, matched like startMilepost against milePost and titleMilePost, which can differ. On the Airports road name, milePost is a list position (1 = Anacortes), not a milepost.',
+        'End of the milepost range, matched like startMilepost against milePost and titleMilePost, which can differ. Airport cameras are excluded whenever either bound is given.',
       ),
     titleContains: z
       .string()
@@ -198,7 +198,7 @@ export const searchCameras = tool('wsdot_search_cameras', {
     {
       reason: 'invalid_region',
       code: JsonRpcErrorCode.ValidationError,
-      when: 'The region is not one of the region codes the camera feed carries.',
+      when: 'The region is outside the set of accepted camera region codes.',
       recovery: `Pass one of the region codes ${REGIONS.join(', ')} (case-insensitive), or omit region.`,
     },
     {
@@ -230,13 +230,14 @@ export const searchCameras = tool('wsdot_search_cameras', {
         `startMilepost ${input.startMilepost} is greater than endMilepost ${input.endMilepost}.`,
       );
     }
-    const fetched = await getTrafficApiService().searchCameras(
-      {
-        ...(stateRoute && { stateRoute }),
-        ...(region && { region }),
-        ...(input.startMilepost != null && { startMilepost: input.startMilepost }),
-        ...(input.endMilepost != null && { endMilepost: input.endMilepost }),
-      },
+    const cameraFilters = {
+      ...(stateRoute && { stateRoute }),
+      ...(region && { region }),
+      ...(input.startMilepost != null && { startMilepost: input.startMilepost }),
+      ...(input.endMilepost != null && { endMilepost: input.endMilepost }),
+    };
+    const { cameras: fetched, absentRegion } = await getTrafficApiService().searchCameras(
+      cameraFilters,
       ctx,
     );
 
@@ -253,13 +254,7 @@ export const searchCameras = tool('wsdot_search_cameras', {
     // reproducible once the rows are ordered here. Cameras with no cameraId sort last.
     const allCameras = matched.toSorted(byIdThenContent((c) => c.cameraId));
 
-    const appliedFilters = {
-      ...(stateRoute && { stateRoute }),
-      ...(region && { region }),
-      ...(input.startMilepost != null && { startMilepost: input.startMilepost }),
-      ...(input.endMilepost != null && { endMilepost: input.endMilepost }),
-      ...(titleContains && { titleContains }),
-    };
+    const appliedFilters = { ...cameraFilters, ...(titleContains && { titleContains }) };
 
     // Page the full filtered set so structuredContent and content[] carry the identical
     // page (the service stays filter-only; paging is a tool-handler concern). totalCount
@@ -279,15 +274,14 @@ export const searchCameras = tool('wsdot_search_cameras', {
     ctx.enrich({ totalCount, appliedFilters, nextOffset, hasMore });
 
     if (totalCount === 0) {
-      const hasFilters = Object.keys(appliedFilters).length > 0;
-      ctx.enrich.notice(
-        withClampNotice(
-          hasFilters
-            ? 'No cameras matched the applied filters. Try removing the stateRoute, region, milepost, or titleContains filters.'
-            : 'No camera data available statewide.',
-          page,
-        ),
-      );
+      let notice = 'No camera data available statewide.';
+      if (absentRegion) {
+        notice = `No cameras in region ${absentRegion} are currently listed in the WSDOT feed.`;
+      } else if (Object.keys(appliedFilters).length > 0) {
+        notice =
+          'No cameras matched the applied filters. Try removing the stateRoute, region, milepost, or titleContains filters.';
+      }
+      ctx.enrich.notice(withClampNotice(notice, page));
     } else if (cameras.length === 0) {
       ctx.enrich.notice(
         withClampNotice(
