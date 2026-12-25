@@ -9,6 +9,7 @@
 /.github/
 /.vscode/
 /logs/
+/.tsbuildinfo*
 /.cache/
 /coverage/
 /.vitest/
