@@ -25,7 +25,8 @@ import { getFerryTerminals } from '@/mcp-server/tools/definitions/get-ferry-term
 import { getTerminalSpace } from '@/mcp-server/tools/definitions/get-terminal-space.tool.js';
 import { getVesselLocations } from '@/mcp-server/tools/definitions/get-vessel-locations.tool.js';
 import { initFerryApiService } from '@/services/ferry/ferry-service.js';
-import { wireError } from '../helpers/assertions.js';
+import { wireError, wireText } from '../helpers/assertions.js';
+import { ferryFixture } from '../helpers/wsf-ferry.js';
 import { DATE_ROLLED_REJECTION, scheduleCapture } from '../helpers/wsf-schedule.js';
 
 const API = 'https://www.wsdot.wa.gov/Ferries/API';
@@ -34,11 +35,14 @@ const API = 'https://www.wsdot.wa.gov/Ferries/API';
 const TRIP_DATE = '2026-09-25';
 
 const routesFor = (date: string) => new RegExp(`/Schedule/rest/routes/${date}\\?`);
+const routeDetailsFor = (date: string) => new RegExp(`/Schedule/rest/routedetails/${date}\\?`);
 const scheduleFor = (date: string, from: number, to: number) =>
   new RegExp(`/Schedule/rest/schedule/${date}/${from}/${to}\\?`);
 const TERMINALS = /\/Terminals\/rest\/terminal(basics|locations)\?/;
 const BY_ROUTE = /\/Schedule\/rest\/terminalsandmatesbyroute\/(\d{4}-\d{2}-\d{2})\/(\d+)\?/;
 const CACHE_FLUSH = /\/Schedule\/rest\/cacheflushdate\?/;
+const TIME_ADJ = /\/Schedule\/rest\/timeadj\?/;
+const ALERTS = /\/Schedule\/rest\/alerts\?/;
 
 /** WSF's verbatim rejection of a date outside its published window (served as HTTP 400). */
 const TRIP_DATE_REJECTION = {
@@ -143,15 +147,6 @@ afterEach(() => {
   http.restore();
 });
 
-type ContractResult = Awaited<ReturnType<typeof runToolContract>>;
-
-/** Every text block of a contract result, joined. */
-function wireText(result: ContractResult): string {
-  return result.content
-    .map((block) => ('text' in block && typeof block.text === 'string' ? block.text : ''))
-    .join('\n');
-}
-
 /** Paths of every upstream request, credential query string dropped. */
 function requestedPaths(): string[] {
   return http.calls.map((c) => c.request.url.split('?')[0]?.replace(API, '') ?? '');
@@ -160,7 +155,7 @@ function requestedPaths(): string[] {
 /** Stub the requests a successful routes call for `date` makes. */
 function stubRoutes(date: string, routes: unknown[], flush = '/Date(1790284800913-0700)/') {
   http.route(
-    { match: routesFor(date), respond: Response.json(routes) },
+    { match: routeDetailsFor(date), respond: Response.json(routes) },
     { match: CACHE_FLUSH, respond: Response.json(flush) },
     {
       match: BY_ROUTE,
@@ -520,7 +515,7 @@ describe('ferry tripDate input on the wire', () => {
     try {
       http.route(
         {
-          match: /\/Schedule\/rest\/routes\/2026-09-25\?/,
+          match: /\/Schedule\/rest\/routedetails\/2026-09-25\?/,
           respond: Response.json(TRIP_DATE_REJECTION),
         },
         {
@@ -542,7 +537,7 @@ describe('ferry tripDate input on the wire', () => {
         });
       }
       expect(requestedPaths()).toEqual([
-        '/Schedule/rest/routes/2026-09-25',
+        '/Schedule/rest/routedetails/2026-09-25',
         '/Schedule/rest/scheduletoday/7/3/false',
         '/Fares/rest/farelineitems/2026-09-25/7/3/false',
         '/Fares/rest/terminalcombo/2026-09-25/7/3',
@@ -606,7 +601,7 @@ describe('ferry dates without a published schedule, on the wire', () => {
   ])(
     'wsdot_get_ferry_routes fails a date %s as non-retryable invalid_date with WSF’s range',
     async (_label, date, body) => {
-      http.route({ match: routesFor(date), respond: Response.json(body, { status: 400 }) });
+      http.route({ match: routeDetailsFor(date), respond: Response.json(body, { status: 400 }) });
       const result = await runToolContract(getFerryRoutes, { tripDate: date });
       const error = wireError(result);
       expect(error.code).toBe(-32007);
@@ -665,7 +660,10 @@ describe('ferry dates without a published schedule, on the wire', () => {
   );
 
   it('classifies the TripDate rejection whatever the status — here an HTTP 200 carrying it', async () => {
-    http.route({ match: routesFor('2099-01-01'), respond: Response.json(TRIP_DATE_REJECTION) });
+    http.route({
+      match: routeDetailsFor('2099-01-01'),
+      respond: Response.json(TRIP_DATE_REJECTION),
+    });
     const error = wireError(await runToolContract(getFerryRoutes, { tripDate: '2099-01-01' }));
     expect(error.data).toMatchObject({ reason: 'invalid_date', retryable: false });
   });
@@ -796,13 +794,15 @@ describe('wsdot_get_ferry_schedule on the wire — the previous service day afte
   }
 
   /** `scheduletoday` serving 11/12's capture, and 11/11's dated read answered by `previous`. */
-  function stub(previous: Response | (() => Response)) {
+  function stub(previous: Response | (() => Response), timeadj: unknown[] = []) {
     http.route(
       {
         match: routeOf(TODAY),
         respond: Response.json(scheduleCapture('scheduletoday-2026-11-12-7-3-true')),
       },
       { match: routeOf(PREVIOUS), respond: previous },
+      { match: CACHE_FLUSH, respond: Response.json('/Date(1790284800913-0700)/') },
+      { match: TIME_ADJ, respond: Response.json(timeadj) },
     );
   }
 
@@ -838,7 +838,12 @@ describe('wsdot_get_ferry_schedule on the wire — the previous service day afte
     expect(lines[1]).toMatch(
       /^- 2026-11-12T05:30:00\.000-08:00 \(2026-11-12T13:30:00\.000Z\) \| serviceDate 2026-11-12 \| /,
     );
-    expect(requestedPaths().sort()).toEqual([PREVIOUS, TODAY]);
+    expect(requestedPaths().sort()).toEqual([
+      '/Schedule/rest/cacheflushdate',
+      PREVIOUS,
+      TODAY,
+      '/Schedule/rest/timeadj',
+    ]);
   });
 
   it('answers a previous-day 5xx that outlasts its retries with today’s list and a notice on both surfaces', async () => {
@@ -962,7 +967,7 @@ describe('wsdot_get_ferry_routes on the wire — one deadline across the call', 
   it('gives the flush-stamp check and the pair lookups only what is left of the 50 s budget', async () => {
     http.route(
       {
-        match: routesFor(TRIP_DATE),
+        match: routeDetailsFor(TRIP_DATE),
         respond: () => {
           vi.setSystemTime(Date.now() + 42_000);
           return Response.json([LIVE_ROUTE]);
@@ -978,7 +983,7 @@ describe('wsdot_get_ferry_routes on the wire — one deadline across the call', 
 
   it('settles a pair lookup that runs past the budget as a Timeout', async () => {
     http.route(
-      { match: routesFor('2026-09-26'), respond: Response.json([LIVE_ROUTE]) },
+      { match: routeDetailsFor('2026-09-26'), respond: Response.json([LIVE_ROUTE]) },
       { match: CACHE_FLUSH, respond: Response.json('/Date(1790284800913-0700)/') },
       {
         match: BY_ROUTE,
@@ -1036,28 +1041,33 @@ describe('wsdot_get_terminal_space on the wire — an empty page names its cause
     return pending;
   }
 
-  it.each([
-    ['[]', []],
-    ['null', null],
-  ])(
-    'answers an HTTP 200 %s feed, unfiltered or filtered, with the empty-feed notice',
-    async (_label, body) => {
-      http.route({ match: SPACE, respond: Response.json(body) });
-      for (const input of [{}, { departingTerminalId: 7 }, { departingTerminalId: 9999 }]) {
-        const result = await call(input);
-        expect(result.isError).toBeFalsy();
-        expect(result.structuredContent).toMatchObject({
-          terminals: [],
-          totalCount: 0,
-          hasMore: false,
-          nextOffset: null,
-          notice: EMPTY_FEED,
-        });
-        expect(wireText(result)).toContain(`> ${EMPTY_FEED}`);
-        expect(wireText(result)).not.toMatch(/retry in 30 seconds|verify valid terminal IDs/i);
-      }
-    },
-  );
+  it('answers an HTTP 200 [] feed, unfiltered or filtered, with the empty-feed notice', async () => {
+    http.route({ match: SPACE, respond: Response.json([]) });
+    for (const input of [{}, { departingTerminalId: 7 }, { departingTerminalId: 9999 }]) {
+      const result = await call(input);
+      expect(result.isError).toBeFalsy();
+      expect(result.structuredContent).toMatchObject({
+        terminals: [],
+        totalCount: 0,
+        hasMore: false,
+        nextOffset: null,
+        notice: EMPTY_FEED,
+      });
+      expect(wireText(result)).toContain(`> ${EMPTY_FEED}`);
+      expect(wireText(result)).not.toMatch(/retry in 30 seconds|verify valid terminal IDs/i);
+    }
+  });
+
+  it('rejects an HTTP 200 null feed as non-retryable api_unavailable with its recovery hint', async () => {
+    http.route({ match: SPACE, respond: Response.json(null) });
+    const error = wireError(await call({}));
+    expect(error.code).toBe(JsonRpcErrorCode.ServiceUnavailable);
+    expect(error.data).toMatchObject({
+      reason: 'api_unavailable',
+      retryable: false,
+      recovery: { hint: expect.stringContaining('Retry in 30 seconds') },
+    });
+  });
 
   it('answers Fauntleroy (9), which the populated feed omits, by listing the 12 terminals it reports', async () => {
     http.route({
@@ -1280,7 +1290,7 @@ describe('wsdot_get_ferry_routes on the wire — terminal pairs', () => {
     const repeat = await runToolContract(getFerryRoutes, { tripDate: TRIP_DATE });
     expect(repeat.isError).toBeFalsy();
     expect(requestedPaths()).toEqual([
-      `/Schedule/rest/routes/${TRIP_DATE}`,
+      `/Schedule/rest/routedetails/${TRIP_DATE}`,
       '/Schedule/rest/cacheflushdate',
     ]);
     expect(wireText(repeat)).toContain('- Seattle (7) → Bainbridge Island (3)');
@@ -1288,7 +1298,7 @@ describe('wsdot_get_ferry_routes on the wire — terminal pairs', () => {
 
   it('fails the call, rather than listing a route without its pairs, when a lookup fails', async () => {
     http.route(
-      { match: routesFor(TRIP_DATE), respond: Response.json(ROUTES) },
+      { match: routeDetailsFor(TRIP_DATE), respond: Response.json(ROUTES) },
       { match: CACHE_FLUSH, respond: Response.json('/Date(1790284800913-0700)/') },
       {
         match: /\/terminalsandmatesbyroute\/[\d-]+\/21\?/,
@@ -1482,5 +1492,171 @@ describe('wsdot_get_ferry_schedule on the wire — loading rule, vessel, and ann
     const text = wireText(result);
     expect(text).toContain('**Annotations:** none');
     expect(text).not.toContain('Sailing notes');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #76, #83, #84 — live capture wire tests (routedetails, alerts routeId, schedule cancelledSailings + routeIds)
+// ---------------------------------------------------------------------------
+
+describe('wsdot_get_ferry_routes on the wire — routedetails crossing time and reservations (#83)', () => {
+  it('returns crossingTimeInMinutes and takesReservations on both surfaces from live routedetails capture', async () => {
+    const rawRoutes = ferryFixture<unknown[]>('routedetails-2026-12-25');
+    stubRoutes('2026-12-25', rawRoutes);
+    const result = await runToolContract(getFerryRoutes, { tripDate: '2026-12-25' });
+    expect(result.isError).toBeFalsy();
+    const { routes } = result.structuredContent as { routes: Record<string, unknown>[] };
+    expect(routes).toHaveLength(10);
+    const ptKey = routes.find((r) => r.routeId === 8);
+    expect(ptKey).toMatchObject({
+      routeAbbrev: 'pt-key',
+      crossingTimeInMinutes: 35,
+      takesReservations: true,
+    });
+    expect('passengerOnly' in (ptKey ?? {})).toBe(false);
+    const sanJuans = routes.find((r) => r.routeId === 9);
+    expect(sanJuans).toMatchObject({ routeAbbrev: 'ana-sj', takesReservations: true });
+    expect('crossingTimeInMinutes' in (sanJuans ?? {})).toBe(false);
+    const seaBi = routes.find((r) => r.routeId === 5);
+    expect(seaBi).toMatchObject({
+      routeAbbrev: 'sea-bi',
+      crossingTimeInMinutes: 35,
+      takesReservations: false,
+    });
+    const text = wireText(result);
+    expect(text).toContain('**Crossing time:** 35 min');
+    expect(text).toContain('**Vehicle reservations:** Yes');
+    expect(text).toContain('**Vehicle reservations:** No');
+  });
+});
+
+describe('wsdot_get_ferry_alerts on the wire — routeId filtering and deduplicated impactedRouteIds (#84)', () => {
+  it('filters live alerts capture to route 5 (4 of 14), deduplicates #121627, and echoes routeFilter', async () => {
+    http.route({
+      match: ALERTS,
+      respond: Response.json(ferryFixture('alerts-2026-12-25')),
+    });
+    const result = await runToolContract(getFerryAlerts, { routeId: 5 });
+    expect(result.isError).toBeFalsy();
+    const structured = result.structuredContent as {
+      alerts: { alertId: number; impactedRouteIds: number[] }[];
+      notice?: string;
+      routeFilter?: number;
+      totalCount: number;
+    };
+    expect(structured.totalCount).toBe(4);
+    expect(structured.routeFilter).toBe(5);
+    expect(structured.alerts.map((a) => a.alertId)).toEqual([121682, 121672, 121627, 121681]);
+    const fleetWide = structured.alerts.find((a) => a.alertId === 121627);
+    expect(fleetWide?.impactedRouteIds.filter((id) => id === 272)).toHaveLength(1);
+    expect(structured.notice).toBe(
+      '4 of 14 active alerts apply to route 5. Omit routeId for all of them.',
+    );
+    expect(wireText(result)).toContain(structured.notice as string);
+  });
+
+  it('returns only fleet-wide alerts with explicit notice for an unknown routeId on live capture', async () => {
+    http.route({
+      match: ALERTS,
+      respond: Response.json(ferryFixture('alerts-2026-12-25')),
+    });
+    const result = await runToolContract(getFerryAlerts, { routeId: 9999 });
+    expect(result.isError).toBeFalsy();
+    const structured = result.structuredContent as {
+      alerts: { alertId: number }[];
+      notice?: string;
+      routeFilter?: number;
+      totalCount: number;
+    };
+    expect(structured.totalCount).toBe(1);
+    expect(structured.routeFilter).toBe(9999);
+    expect(structured.alerts.map((a) => a.alertId)).toEqual([121627]);
+    expect(structured.notice).toBe(
+      'No active alert specifically names route 9999; returning 1 of 14 active alerts that are fleet-wide or unscoped. Omit routeId for all of them.',
+    );
+    expect(wireText(result)).toContain(structured.notice as string);
+  });
+});
+
+describe('wsdot_get_ferry_schedule on the wire — cancelledSailings and routeIds (#76, #84)', () => {
+  it('returns 9 cancelled sailings and routeIds: [1] on live 16→21 capture on both surfaces', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-25T20:00:00Z')); // 2026-12-25 noon PST
+    try {
+      http.route(
+        {
+          match: /\/Schedule\/rest\/scheduletoday\/16\/21\/false\?/,
+          respond: Response.json(ferryFixture('scheduletoday-2026-12-25-16-21')),
+        },
+        { match: CACHE_FLUSH, respond: Response.json('/Date(1798186200677-0800)/') },
+        { match: TIME_ADJ, respond: Response.json(ferryFixture('timeadj-2026-12-25')) },
+      );
+      const result = await runToolContract(getFerrySchedule, {
+        departingTerminalId: 16,
+        arrivingTerminalId: 21,
+        tripDate: '2026-12-25',
+      });
+      expect(result.isError).toBeFalsy();
+      const structured = result.structuredContent as {
+        cancelledSailings?: { departureTimeLocal: string; tidal?: boolean; vesselName?: string }[];
+        notice?: string;
+        routeIds?: number[];
+        sailings: unknown[];
+      };
+      expect(structured.routeIds).toEqual([1]);
+      expect(structured.sailings).toHaveLength(11);
+      expect(structured.cancelledSailings).toHaveLength(9);
+      expect(structured.cancelledSailings?.[0]).toMatchObject({
+        departureTimeLocal: '2026-12-25T05:05:00.000-08:00',
+        vesselName: 'Chetzemoka',
+        tidal: false,
+      });
+      expect(structured).not.toHaveProperty('notice');
+      const text = wireText(result);
+      expect(text).toContain('**Route IDs:** 1');
+      expect(text).toContain('### Cancelled Sailings');
+      expect(text).toContain(
+        '- 2026-12-25T05:05:00.000-08:00 (2026-12-25T13:05:00.000Z) | serviceDate 2026-12-25 | Chetzemoka (vesselId 65) | tidal: false',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('omits cancelledSailings and emits a notice on both surfaces when timeadj fails with 503', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-25T20:00:00Z'));
+    try {
+      http.route(
+        {
+          match: /\/Schedule\/rest\/scheduletoday\/16\/21\/false\?/,
+          respond: Response.json(ferryFixture('scheduletoday-2026-12-25-16-21')),
+        },
+        { match: CACHE_FLUSH, respond: Response.json('/Date(1798186200677-0800)/') },
+        { match: TIME_ADJ, respond: new Response('Service Unavailable', { status: 503 }) },
+      );
+      const pending = runToolContract(getFerrySchedule, {
+        departingTerminalId: 16,
+        arrivingTerminalId: 21,
+        tripDate: '2026-12-25',
+      });
+      await vi.runAllTimersAsync();
+      const result = await pending;
+      expect(result.isError).toBeFalsy();
+      const structured = result.structuredContent as {
+        cancelledSailings?: unknown[];
+        notice?: string;
+        routeIds?: number[];
+        sailings: unknown[];
+      };
+      expect(structured.routeIds).toEqual([1]);
+      expect(structured.sailings).toHaveLength(11);
+      expect('cancelledSailings' in structured).toBe(false);
+      expect(structured.notice).toContain('Scheduled cancellations could not be checked');
+      expect(structured.notice).toContain('WSF answered HTTP 503');
+      expect(wireText(result)).toContain(structured.notice as string);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

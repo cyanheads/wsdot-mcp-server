@@ -11,6 +11,7 @@ import {
   JsonRpcErrorCode,
   McpError,
   serviceUnavailable,
+  timeout,
 } from '@cyanheads/mcp-ts-core/errors';
 import { createMockContext, getEnrichment, runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,7 +31,6 @@ const mockService = {
 const mockToFerryDate = vi.fn((isoDate: string) => isoDate.trim().slice(0, 10));
 
 vi.mock('@/services/ferry/ferry-service.js', () => ({
-  CALL_BUDGET_MS: 50_000,
   getFerryApiService: () => mockService,
   FerryApiService: {
     toFerryDate: (isoDate: string) => mockToFerryDate(isoDate),
@@ -73,9 +73,12 @@ describe('ferry tools — upstream failure contract', () => {
   ];
 
   for (const t of ferryTools) {
-    it(`${t.name} declares api_unavailable and invalid_access_code with distinct recovery`, () => {
+    it(`${t.name} declares api_unavailable, retry_deadline_exceeded, and invalid_access_code`, () => {
       const byReason = new Map<string, ErrorContract>(t.errors!.map((e) => [e.reason, e]));
       expect(byReason.get('api_unavailable')?.code).toBe(JsonRpcErrorCode.ServiceUnavailable);
+      expect(byReason.get('retry_deadline_exceeded')?.code).toBe(JsonRpcErrorCode.Timeout);
+      expect(byReason.get('retry_deadline_exceeded')?.retryable).toBe(true);
+      expect(byReason.get('retry_deadline_exceeded')?.thrownBy).toBe('service');
       expect(byReason.get('invalid_access_code')?.code).toBe(JsonRpcErrorCode.ConfigurationError);
       expect(byReason.get('invalid_access_code')?.retryable).toBe(false);
       expect(byReason.get('api_unavailable')?.recovery).not.toBe(
@@ -83,6 +86,22 @@ describe('ferry tools — upstream failure contract', () => {
       );
     });
   }
+
+  it('surfaces retry_deadline_exceeded with its recovery hint on single-request ferry tools', async () => {
+    mockService.getTerminals.mockImplementation(() => {
+      throw timeout('WSF Ferry API request exceeded its 50000ms retry deadline after 3 attempts.', {
+        reason: 'retry_deadline_exceeded',
+        deadlineMs: 50_000,
+      });
+    });
+    const error = wireError(await runToolContract(getFerryTerminals, {}));
+    expect(error.code).toBe(JsonRpcErrorCode.Timeout);
+    expect(error.data).toMatchObject({
+      reason: 'retry_deadline_exceeded',
+      retryable: true,
+      recovery: { hint: expect.stringContaining('Retry in 30 seconds') },
+    });
+  });
 
   it('surfaces api_unavailable with its recovery hint when the service reports an outage', async () => {
     // Mirrors what FerryApiService.fetchJson throws for a non-2xx: the reason only. The hint
@@ -247,13 +266,36 @@ describe('getFerryRoutes', () => {
     expect(result.routes).toHaveLength(0);
   });
 
-  it('formats routes with key fields', () => {
-    const output = { routes: [routeFixture] };
-    const blocks = getFerryRoutes.format!(output);
-    const text = (blocks[0] as { text: string }).text;
+  it('formats routes with key fields including crossingTimeInMinutes and takesReservations', () => {
+    const output = {
+      routes: [
+        { ...routeFixture, crossingTimeInMinutes: 35, takesReservations: true },
+        {
+          routeId: 5,
+          routeAbbrev: 'sea-bi',
+          description: 'Seattle / Bainbridge',
+          takesReservations: false,
+        },
+      ],
+    };
+    const text = formattedText(getFerryRoutes.format!(output));
     expect(text).toContain('Seattle/Bainbridge Island');
     expect(text).toContain('SEA-BI');
-    expect(text).toContain('1'); // routeId
+    expect(text).toContain('**Crossing time:** 35 min');
+    expect(text).toContain('**Vehicle reservations:** Yes');
+    expect(text).toContain('**Vehicle reservations:** No');
+  });
+
+  it('omits crossingTimeInMinutes and takesReservations in format() when absent, and documents sea-bi and arrivalTime', () => {
+    const text = formattedText(getFerryRoutes.format!({ routes: [routeFixture] }));
+    expect(text).not.toContain('Crossing time');
+    expect(text).not.toContain('Vehicle reservations');
+
+    const routeShape = getFerryRoutes.output.shape.routes.element.shape;
+    expect(routeShape.routeAbbrev.description).toContain('"sea-bi"');
+    expect(routeShape.routeAbbrev.description).not.toContain('SEA-BBI');
+    expect(routeShape.crossingTimeInMinutes.description).toContain('arrivalTime');
+    expect(routeShape.crossingTimeInMinutes.description).toContain('wsdot_get_ferry_schedule');
   });
 
   it('renders every terminal pair with both IDs and names', () => {
@@ -473,28 +515,135 @@ describe('getFerrySchedule', () => {
     expect(text).toContain('7:00 AM');
   });
 
-  it('advertises no cancellation status — the schedule feed cannot populate one', () => {
-    // WSF removes a cancelled sailing from the schedule rather than flagging it, so neither the
-    // output schema nor the rendered text may imply a sailing is confirmed to run.
+  it('preserves sailings without isCancelled (#32) and renders cancelledSailings and routeIds with parity (#76, #84)', () => {
+    // sailings[] entries never carry an isCancelled field (#32); cancellations live in cancelledSailings[].
     expect(Object.keys(getFerrySchedule.output.shape.sailings.element.shape)).not.toContain(
       'isCancelled',
     );
-    const blocks = getFerrySchedule.format!({
-      departingTerminalName: 'Seattle',
-      arrivingTerminalName: 'Bainbridge Island',
-      sailings: [
-        {
-          departureTime: '6:00 AM',
-          arrivalTime: '6:35 AM',
-          serviceDate: '2026-05-23',
-          vesselName: 'Yakima',
-        },
-      ],
-    });
-    const text = (blocks[0] as { text: string }).text;
-    expect(text).not.toMatch(/cancell?ed/i);
-    // The description routes the caller to the tool that does carry disruptions.
+    // When cancelledSailings is omitted, format() renders no cancellation text.
+    const omittedText = formattedText(
+      getFerrySchedule.format!({
+        departingTerminalName: 'Seattle',
+        arrivingTerminalName: 'Bainbridge Island',
+        sailings: [
+          {
+            departureTime: '6:00 AM',
+            arrivalTime: '6:35 AM',
+            serviceDate: '2026-05-23',
+            vesselName: 'Yakima',
+          },
+        ],
+      }),
+    );
+    expect(omittedText).not.toMatch(/cancell?ed/i);
+    expect(omittedText).not.toContain('Route IDs');
+    // The description routes to wsdot_get_ferry_alerts and documents routeIds + cancelledSailings.
     expect(getFerrySchedule.description).toContain('wsdot_get_ferry_alerts');
+    expect(getFerrySchedule.description).toContain('cancelledSailings');
+    expect(getFerrySchedule.description).toContain('routeIds');
+    expect(getFerrySchedule.description).not.toContain('Cancellations are not carried here');
+
+    // Empty cancelledSailings and empty routeIds are stated explicitly.
+    const emptyText = formattedText(
+      getFerrySchedule.format!({
+        departingTerminalName: 'Seattle',
+        arrivingTerminalName: 'Bainbridge Island',
+        routeIds: [],
+        sailings: [],
+        cancelledSailings: [],
+      }),
+    );
+    expect(emptyText).toContain('**Route IDs:** none listed');
+    expect(emptyText).toContain('**Cancelled sailings:** none');
+
+    // Populated routeIds and cancelledSailings render every field (tidal true/false included).
+    const populatedText = formattedText(
+      getFerrySchedule.format!({
+        departingTerminalName: 'Point Defiance',
+        arrivingTerminalName: 'Tahlequah',
+        routeIds: [1],
+        sailings: [],
+        cancelledSailings: [
+          {
+            departureTime: '2026-12-25T13:05:00.000Z',
+            departureTimeLocal: '2026-12-25T05:05:00.000-08:00',
+            serviceDate: '2026-12-25',
+            vesselName: 'Chetzemoka',
+            vesselId: 65,
+            tidal: false,
+          },
+          {
+            departureTime: '2026-12-25T14:00:00.000Z',
+            departureTimeLocal: '2026-12-25T06:00:00.000-08:00',
+            serviceDate: '2026-12-25',
+            tidal: true,
+          },
+        ],
+      }),
+    );
+    expect(populatedText).toContain('**Route IDs:** 1');
+    expect(populatedText).toContain('### Cancelled Sailings');
+    expect(populatedText).toContain(
+      '- 2026-12-25T05:05:00.000-08:00 (2026-12-25T13:05:00.000Z) | serviceDate 2026-12-25 | Chetzemoka (vesselId 65) | tidal: false',
+    );
+    expect(populatedText).toContain(
+      '- 2026-12-25T06:00:00.000-08:00 (2026-12-25T14:00:00.000Z) | serviceDate 2026-12-25 | tidal: true',
+    );
+    expect(populatedText).toContain('see cancelled sailings below');
+  });
+
+  it('reports all sailings cancelled (without advising terminalPairs) when sailings is empty and cancelledSailings is non-empty', async () => {
+    const cancelled = [
+      {
+        departureTime: '2026-12-25T13:05:00.000Z',
+        departureTimeLocal: '2026-12-25T05:05:00.000-08:00',
+        serviceDate: '2026-12-25',
+        vesselName: 'Chetzemoka',
+        vesselId: 65,
+        tidal: false,
+      },
+    ];
+    mockService.getSchedule.mockResolvedValue({
+      ...scheduleFixture,
+      tripDate: '2026-12-25',
+      remainingOnly: false,
+      routeIds: [1],
+      sailings: [],
+      cancelledSailings: cancelled,
+    });
+    const ctx = createMockContext({ errors: getFerrySchedule.errors });
+    const result = await getFerrySchedule.handler(
+      getFerrySchedule.input.parse({
+        departingTerminalId: 16,
+        arrivingTerminalId: 21,
+        tripDate: '2026-12-25',
+      }),
+      ctx,
+    );
+    expect(result.routeIds).toEqual([1]);
+    expect(result.cancelledSailings).toEqual(cancelled);
+    const notice = getEnrichment(ctx).notice as string;
+    expect(notice).toContain('have been cancelled');
+    expect(notice).toContain('wsdot_get_ferry_alerts');
+    expect(notice).not.toContain('terminalPairs');
+  });
+
+  it('emits a degradation notice and omits cancelledSailings when cancellationsUnread is set', async () => {
+    mockService.getSchedule.mockResolvedValue({
+      ...scheduleFixture,
+      routeIds: [5],
+      cancellationsUnread: { detail: 'WSF answered HTTP 503' },
+    });
+    const ctx = createMockContext({ errors: getFerrySchedule.errors });
+    const result = await getFerrySchedule.handler(
+      getFerrySchedule.input.parse({ departingTerminalId: 7, arrivingTerminalId: 3 }),
+      ctx,
+    );
+    expect('cancelledSailings' in result).toBe(false);
+    const notice = getEnrichment(ctx).notice as string;
+    expect(notice).toContain('Scheduled cancellations could not be checked');
+    expect(notice).toContain('WSF answered HTTP 503');
+    expect(notice).toContain('wsdot_get_ferry_alerts');
   });
 
   it('formats empty sailings list', () => {
@@ -906,6 +1055,17 @@ describe('getVesselLocations', () => {
     // Absent fields stay absent — the sparse case must not invent a position or a status.
     expect(text).not.toContain('**Position:**');
     expect(text).not.toContain('**In Service:**');
+  });
+
+  it('describes returning all WSF vessels including out-of-service vessels and warns about opRouteAbbrev code differences', () => {
+    expect(getVesselLocations.description).not.toContain('all active WSF vessels');
+    expect(getVesselLocations.description).toContain('out of service');
+    const opRouteDesc =
+      getVesselLocations.output.shape.vessels.element.shape.opRouteAbbrev.description ?? '';
+    expect(opRouteDesc).toContain('pt-cou');
+    expect(opRouteDesc).toContain('pt-key');
+    expect(opRouteDesc).toContain('f-v-s');
+    expect(opRouteDesc).toContain('departingTerminalId');
   });
 });
 
@@ -1385,6 +1545,98 @@ describe('getFerryAlerts', () => {
     const text = (getFerryAlerts.format!({ alerts: [unstated] })[0] as { text: string }).text;
     expect(text).toContain('**Impacted Route IDs:** 7');
     expect(text).not.toContain('Impacted Routes:');
+  });
+
+  describe('routeId filtering (#84)', () => {
+    const route5 = {
+      alertId: 301,
+      alertTitle: 'Sea/BI delay',
+      affectsAllRoutes: false,
+      impactedRouteIds: [5],
+    };
+    const route6 = {
+      alertId: 302,
+      alertTitle: 'Edm/King delay',
+      affectsAllRoutes: false,
+      impactedRouteIds: [6],
+    };
+    const fleetWide = {
+      alertId: 303,
+      alertTitle: 'Fleet-wide bulletin',
+      affectsAllRoutes: true,
+      impactedRouteIds: [1, 3],
+    };
+    const unscoped = {
+      alertId: 304,
+      alertTitle: 'Unscoped bulletin',
+      affectsAllRoutes: false,
+      impactedRouteIds: [],
+    };
+
+    it('keeps direct route matches, fleet-wide alerts, and unscoped alerts, echoing routeFilter', async () => {
+      mockService.getAlerts.mockResolvedValue([route5, route6, fleetWide, unscoped]);
+      const ctx = createMockContext({ errors: getFerryAlerts.errors });
+      const result = await getFerryAlerts.handler(getFerryAlerts.input.parse({ routeId: 5 }), ctx);
+      expect(result.alerts.map((a) => a.alertId)).toEqual([301, 303, 304]);
+      const enrichment = getEnrichment(ctx);
+      expect(enrichment.totalCount).toBe(3);
+      expect(enrichment.routeFilter).toBe(5);
+      expect(enrichment.notice).toBe(
+        '3 of 4 active alerts apply to route 5. Omit routeId for all of them.',
+      );
+    });
+
+    it('explicitly notes when no alert specifically names routeId and only fleet-wide/unscoped alerts matched', async () => {
+      mockService.getAlerts.mockResolvedValue([route5, fleetWide, unscoped]);
+      const ctx = createMockContext({ errors: getFerryAlerts.errors });
+      const result = await getFerryAlerts.handler(
+        getFerryAlerts.input.parse({ routeId: 9999 }),
+        ctx,
+      );
+      expect(result.alerts.map((a) => a.alertId)).toEqual([303, 304]);
+      const enrichment = getEnrichment(ctx);
+      expect(enrichment.totalCount).toBe(2);
+      expect(enrichment.routeFilter).toBe(9999);
+      expect(enrichment.notice).toBe(
+        'No active alert specifically names route 9999; returning 2 of 3 active alerts that are fleet-wide or unscoped. Omit routeId for all of them.',
+      );
+    });
+
+    it('reports 0 of N when active alerts exist and none match routeId', async () => {
+      mockService.getAlerts.mockResolvedValue([route5, route6]);
+      const ctx = createMockContext({ errors: getFerryAlerts.errors });
+      const result = await getFerryAlerts.handler(
+        getFerryAlerts.input.parse({ routeId: 272 }),
+        ctx,
+      );
+      expect(result.alerts).toEqual([]);
+      const enrichment = getEnrichment(ctx);
+      expect(enrichment.totalCount).toBe(0);
+      expect(enrichment.routeFilter).toBe(272);
+      expect(enrichment.notice).toBe(
+        '0 of 2 active alerts apply to route 272. Omit routeId for all of them.',
+      );
+    });
+
+    it('keeps the standard no-active-alerts notice when 0 alerts are active even with routeId set', async () => {
+      mockService.getAlerts.mockResolvedValue([]);
+      const ctx = createMockContext({ errors: getFerryAlerts.errors });
+      const result = await getFerryAlerts.handler(getFerryAlerts.input.parse({ routeId: 5 }), ctx);
+      expect(result.alerts).toEqual([]);
+      const enrichment = getEnrichment(ctx);
+      expect(enrichment.totalCount).toBe(0);
+      expect(enrichment.routeFilter).toBe(5);
+      expect(enrichment.notice).toBe('No active ferry service alerts at this time.');
+    });
+
+    it.each([0, -5, 1.5])(
+      'rejects non-positive or non-integer routeId %s before handler runs',
+      async (bad) => {
+        const error = wireError(await runToolContract(getFerryAlerts, { routeId: bad }));
+        expect(error.code).toBe(JsonRpcErrorCode.InvalidParams);
+        expect(mockService.getAlerts).not.toHaveBeenCalled();
+      },
+    );
   });
 });
 

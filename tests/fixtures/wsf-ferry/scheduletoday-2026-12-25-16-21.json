@@ -1,0 +1,143 @@
+{
+  "ScheduleID": 198,
+  "ScheduleName": "Fall 2026",
+  "ScheduleSeason": 2,
+  "SchedulePDFUrl": "http://www.wsdot.wa.gov/ferries/pdf/2026Fall.pdf",
+  "ScheduleStart": "/Date(1789887600000-0700)/",
+  "ScheduleEnd": "/Date(1798272000000-0800)/",
+  "AllRoutes": [1],
+  "TerminalCombos": [
+    {
+      "DepartingTerminalID": 16,
+      "DepartingTerminalName": "Point Defiance",
+      "ArrivingTerminalID": 21,
+      "ArrivingTerminalName": "Tahlequah",
+      "SailingNotes": "",
+      "Annotations": [],
+      "Times": [
+        {
+          "DepartingTime": "/Date(1798230900000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 65,
+          "VesselName": "Chetzemoka",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [1],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798234800000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 65,
+          "VesselName": "Chetzemoka",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [1],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798238400000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 65,
+          "VesselName": "Chetzemoka",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [1],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798242000000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 65,
+          "VesselName": "Chetzemoka",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [1],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798245300000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 65,
+          "VesselName": "Chetzemoka",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [1],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798248600000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 65,
+          "VesselName": "Chetzemoka",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [1],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798252200000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 65,
+          "VesselName": "Chetzemoka",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [1],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798255500000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 65,
+          "VesselName": "Chetzemoka",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [1],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798259100000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 65,
+          "VesselName": "Chetzemoka",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [1],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798263000000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 65,
+          "VesselName": "Chetzemoka",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [1],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798266600000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 65,
+          "VesselName": "Chetzemoka",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [1],
+          "AnnotationIndexes": []
+        }
+      ],
+      "AnnotationsIVR": []
+    }
+  ]
+}

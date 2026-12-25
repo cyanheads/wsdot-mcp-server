@@ -8,11 +8,12 @@ import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { escapeMarkdownInline } from '@cyanheads/mcp-ts-core/utils';
 import { coordinatePair } from '@/mcp-server/tools/coordinate-pair.js';
 import { getTrafficApiService } from '@/services/traffic/traffic-service.js';
+import { CALL_BUDGET_MS } from '@/services/wsdot-http.js';
 
 export const getBorderWaits = tool('wsdot_get_border_waits', {
   title: 'Get Border Wait Times',
   description:
-    'Returns current vehicle wait times at WA→Canada land border crossings: I-5 (Peace Arch, Blaine), SR 543 (Pacific Highway, Blaine), SR 539 (Lynden), and SR 9 (Sumas). Each crossing reports a general-purpose lane and a Nexus lane; SR 539 adds a truck lane and SR 543 adds truck and FAST truck lanes — eleven entries in crossings[], one per lane. crossingName is a route code (e.g. "I5", "I5Nexus", "SR543Trucks"); the readable name is in location.description. Wait times are in minutes. A crossing reporting no current data is still returned — only waitTimeInMinutes is omitted. Use for "how long is the border wait?" questions.',
+    'Returns current northbound vehicle wait times heading from Washington into Canada only (not US-bound southbound traffic) at WA→Canada land border crossings: I-5 (Peace Arch, Blaine), SR 543 (Pacific Highway, Blaine), SR 539 (Lynden), and SR 9 (Sumas). Each crossing reports a general-purpose lane and a Nexus lane; SR 539 adds a truck lane and SR 543 adds truck and FAST truck lanes — eleven entries in crossings[], one per lane. crossingName is a route code (e.g. "I5", "I5Nexus", "SR543Trucks"); the readable name is in location.description. Wait times are in minutes. WSDOT currently sends 0 as a placeholder milepost, which is omitted from location. A crossing reporting no current data is still returned — only waitTimeInMinutes is omitted. Use for "how long is the border wait into Canada?" questions.',
   annotations: { readOnlyHint: true },
   input: z.object({}),
   output: z.object({
@@ -30,7 +31,7 @@ export const getBorderWaits = tool('wsdot_get_border_waits', {
               .number()
               .optional()
               .describe(
-                'Current vehicle wait time in minutes. Omitted when the crossing reports no data (WSDOT emits a -1 sentinel for closed/unmonitored crossings).',
+                'Current northbound vehicle wait time in minutes heading from Washington into Canada (not US-bound). Omitted when the crossing reports no data (WSDOT emits a -1 sentinel for closed/unmonitored crossings).',
               ),
             updateTime: z
               .string()
@@ -51,7 +52,12 @@ export const getBorderWaits = tool('wsdot_get_border_waits', {
                   .describe(
                     'Travel direction code (N/S/E/W/B); frequently null for border crossings.',
                   ),
-                milePost: z.number().optional().describe('Milepost of the crossing.'),
+                milePost: z
+                  .number()
+                  .optional()
+                  .describe(
+                    'Milepost of the crossing when reported. WSDOT currently sends 0 as a placeholder for border crossings, which is omitted.',
+                  ),
                 latitude: z.number().optional().describe('Latitude of the crossing.'),
                 longitude: z.number().optional().describe('Longitude of the crossing.'),
               })
@@ -76,6 +82,15 @@ export const getBorderWaits = tool('wsdot_get_border_waits', {
       reason: 'api_unavailable',
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'WSDOT Traffic API is unreachable or returns a non-2xx response after retries.',
+      retryable: true,
+      recovery:
+        'Retry in 30 seconds. If the issue persists, check wsdot.wa.gov for service status.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'retry_deadline_exceeded',
+      code: JsonRpcErrorCode.Timeout,
+      when: `The WSDOT Traffic API request did not finish within its ${CALL_BUDGET_MS / 1000}-second budget, retries included.`,
       retryable: true,
       recovery:
         'Retry in 30 seconds. If the issue persists, check wsdot.wa.gov for service status.',

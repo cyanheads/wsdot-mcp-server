@@ -54,7 +54,7 @@ const upstream = (status: number) =>
   new McpError(JsonRpcErrorCode.ServiceUnavailable, `WSF Ferry API returned HTTP ${status}.`, {
     reason: 'api_unavailable',
     status,
-    ...(status < 500 && { retryable: false }),
+    ...(status >= 400 && status < 500 && status !== 408 && status !== 429 && { retryable: false }),
   });
 
 beforeEach(() => {
@@ -84,6 +84,8 @@ describe('failures that pass through untouched, with no routes check', () => {
         },
       ),
     ],
+    ['HTTP 408 (transient request timeout)', upstream(408)],
+    ['HTTP 429 (rate limited)', upstream(429)],
     ['a 5xx (HTTP 500, the first status past the 4xx band)', upstream(500)],
     ['a 5xx (HTTP 503)', upstream(503)],
     [
@@ -98,9 +100,9 @@ describe('failures that pass through untouched, with no routes check', () => {
 
 describe('rejections that ask for the date’s routes', () => {
   it.each([
-    ['HTTP 400, the first 4xx', upstream(400)],
-    ['HTTP 404', upstream(404)],
-    ['HTTP 499, the last 4xx', upstream(499)],
+    ['HTTP 400', upstream(400)],
+    ['HTTP 404 (a non-transient 4xx)', upstream(404)],
+    ['HTTP 499 (the top of the 4xx band)', upstream(499)],
     [
       'an HTTP 200 carrying {"Message"}',
       new McpError(JsonRpcErrorCode.ValidationError, 'WSF Ferry API error: Invalid terminal pair.'),

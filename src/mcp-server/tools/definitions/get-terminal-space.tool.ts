@@ -16,6 +16,7 @@ import {
   withContinuation,
 } from '@/mcp-server/tools/paging.js';
 import { getFerryApiService } from '@/services/ferry/ferry-service.js';
+import { CALL_BUDGET_MS } from '@/services/wsdot-http.js';
 
 /**
  * Paging unit is the terminal, not the sailing: offset/limit select whole terminals and each
@@ -171,6 +172,15 @@ export const getTerminalSpace = tool('wsdot_get_terminal_space', {
       reason: 'api_unavailable',
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'WSF Ferry API is unreachable or returns a non-2xx response after retries.',
+      retryable: true,
+      recovery:
+        'Retry in 30 seconds. If the issue persists, check wsdot.wa.gov/ferries for service status.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'retry_deadline_exceeded',
+      code: JsonRpcErrorCode.Timeout,
+      when: `The WSF Ferry API request did not finish within its ${CALL_BUDGET_MS / 1000}-second budget, retries included.`,
       retryable: true,
       recovery:
         'Retry in 30 seconds. If the issue persists, check wsdot.wa.gov/ferries for service status.',

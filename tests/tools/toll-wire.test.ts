@@ -3,12 +3,13 @@
  * @module tests/tools/toll-wire.test
  */
 
+import { readFileSync } from 'node:fs';
 import { createFetchMock, runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTollRates } from '@/mcp-server/tools/definitions/get-toll-rates.tool.js';
 import { initTrafficApiService } from '@/services/traffic/traffic-service.js';
-import type { RawTollRate } from '@/services/traffic/types.js';
-import { formattedText, wireError } from '../helpers/assertions.js';
+import type { RawTollRate, RawTollTripRateVersion } from '@/services/traffic/types.js';
+import { formattedText, wireError, wireText } from '../helpers/assertions.js';
 
 vi.mock('@/config/server-config.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config/server-config.js')>()),
@@ -16,7 +17,18 @@ vi.mock('@/config/server-config.js', async (importOriginal) => ({
 }));
 
 const TOLLS_URL = /\/TollRates\/TollRatesREST\.svc\/GetTollRatesAsJson\?/;
+const TRIP_RATES_URL = /\/TollRates\/TollRatesREST\.svc\/GetTollTripRatesAsJson\?/;
 const BIDIRECTIONAL_NOTICE = 'On SR 99 and SR 520, toll rates apply in both directions.';
+
+const LIVE_TOLL_RATES: RawTollRate[] = JSON.parse(
+  readFileSync(new URL('../fixtures/wsdot-tolls/get-toll-rates.json', import.meta.url), 'utf8'),
+);
+const LIVE_TRIP_RATES: unknown = JSON.parse(
+  readFileSync(
+    new URL('../fixtures/wsdot-tolls/get-toll-trip-rates.json', import.meta.url),
+    'utf8',
+  ),
+);
 let http: ReturnType<typeof createFetchMock>;
 
 beforeEach(() => {
@@ -44,12 +56,9 @@ function rawRate(
   };
 }
 
-function serve(rates: RawTollRate[]) {
+function serve(rates: RawTollRate[], tripRates: RawTollTripRateVersion = { Trips: [] }) {
   http.route({ match: TOLLS_URL, respond: () => Response.json(rates) });
-}
-
-function wireText(result: Awaited<ReturnType<typeof runToolContract>>): string {
-  return result.content.map((_, index) => formattedText(result.content, index)).join('\n');
+  http.route({ match: TRIP_RATES_URL, respond: () => Response.json(tripRates) });
 }
 
 describe('wsdot_get_toll_rates on the wire', () => {
@@ -95,7 +104,7 @@ describe('wsdot_get_toll_rates on the wire', () => {
     });
     expect(formattedText(first.content)).toContain('**Rate:** $6.90');
     expect(formattedText(second.content)).toContain('**Rate:** $4.90');
-    expect(http.calls).toHaveLength(2);
+    expect(http.calls).toHaveLength(4);
   });
 
   it.each([
@@ -138,7 +147,7 @@ describe('wsdot_get_toll_rates on the wire', () => {
     expect(text).toContain(`**Feed Direction Code:** ${route === '520' ? 'E' : 'S'}`);
     expect(text).toContain('**Feed Start:** First endpoint');
     expect(text).toContain('**Feed End:** Second endpoint');
-    expect(http.calls).toHaveLength(2);
+    expect(http.calls).toHaveLength(4);
   });
 
   it('keeps SR 509 ordered spans separate even though the direction codes match', async () => {
@@ -168,7 +177,7 @@ describe('wsdot_get_toll_rates on the wire', () => {
     ]);
     expect(text).toContain('**Feed Direction Code:** S');
     expect(wireText(result)).not.toContain(BIDIRECTIONAL_NOTICE);
-    expect(http.calls).toHaveLength(1);
+    expect(http.calls).toHaveLength(2);
   });
 
   it('omits inference for sparse, ambiguous, unpaired, wrong-spread, and other facilities', async () => {
@@ -235,6 +244,7 @@ describe('wsdot_get_toll_rates on the wire', () => {
 
   it('describes an empty feed and a past-end page without inferring a method', async () => {
     http.route({ match: TOLLS_URL, once: true, respond: Response.json([]) });
+    http.route({ match: TRIP_RATES_URL, once: true, respond: Response.json({ Trips: [] }) });
     const empty = await runToolContract(getTollRates, {});
     expect(empty.structuredContent).toMatchObject({
       rates: [],
@@ -265,5 +275,159 @@ describe('wsdot_get_toll_rates on the wire', () => {
     expect(wireText(result)).toContain('(reason invalid_arguments)');
     expect(wireText(result)).toContain('offset: Too small');
     expect(http.calls).toHaveLength(0);
+  });
+
+  it('distinguishes FREE lanes, never-priced MinValue rows, and unposted zero/negative tolls on the live fixture (#77)', async () => {
+    http.route({ match: TOLLS_URL, respond: () => Response.json(LIVE_TOLL_RATES) });
+    http.route({ match: TRIP_RATES_URL, respond: () => Response.json(LIVE_TRIP_RATES) });
+
+    // Full corpus check over all 84 live rows: 71 active (8 positive + 63 FREE) + 13 MinValue omitted.
+    const all = await runToolContract(getTollRates, { limit: 100 });
+    const allRows = (
+      all.structuredContent as {
+        rates: Array<{
+          tripName?: string;
+          stateRoute?: string;
+          tollRateInDollars?: number;
+          inferredPaymentMethod?: string;
+          message?: string;
+        }>;
+      }
+    ).rates;
+    expect(allRows).toHaveLength(84);
+    const omitted = allRows.filter((r) => r.tollRateInDollars === undefined);
+    const free = allRows.filter((r) => r.tollRateInDollars === 0);
+    const positive = allRows.filter((r) => (r.tollRateInDollars ?? -1) > 0);
+    expect(omitted).toHaveLength(13);
+    expect(free).toHaveLength(63);
+    expect(positive).toHaveLength(8);
+    expect(omitted.every((r) => r.stateRoute === '167')).toBe(true);
+    expect(free.every((r) => r.message === 'FREE')).toBe(true);
+    // Positive SR 99, SR 509, and SR 520 pairs still get inferredPaymentMethod unchanged.
+    expect(positive.every((r) => r.inferredPaymentMethod !== undefined)).toBe(true);
+
+    const sr167 = await runToolContract(getTollRates, { stateRoute: 'SR 167', limit: 60 });
+    const rows = (
+      sr167.structuredContent as {
+        rates: Array<{ tripName?: string; tollRateInDollars?: number; message?: string }>;
+      }
+    ).rates;
+    expect(rows).toHaveLength(45);
+
+    const minValueRow = rows.find((r) => r.tripName === '167tp01898');
+    expect(minValueRow).toBeDefined();
+    expect(minValueRow).not.toHaveProperty('tollRateInDollars');
+    expect(minValueRow).not.toHaveProperty('message');
+
+    const freeRow = rows.find((r) => r.tripName === '167tp01886');
+    expect(freeRow).toMatchObject({ tollRateInDollars: 0, message: 'FREE' });
+
+    const text = formattedText(sr167.content);
+    expect(text).toContain('**Rate:** Not available');
+    expect(text).toContain('**Rate:** $0.00');
+    expect(text).toContain('**Message:** FREE');
+  });
+
+  it('applies Rules 1–3 on synthetic edge cases: negative tolls, non-FREE zero messages, and sparse rows without TimeUpdated (#77)', async () => {
+    serve(
+      [
+        { ...rawRate('neg-toll', '167', 10, 12, -100), TimeUpdated: '/Date(1798186487144-0800)/' },
+        {
+          ...rawRate('min-val-positive', '167', 10, 12, 250),
+          TimeUpdated: '/Date(-62135568000000-0800)/',
+        },
+        {
+          ...rawRate('zero-blank-msg', '509', 20.5, 20.92, 0),
+          TimeUpdated: '/Date(1798186487144-0800)/',
+        },
+        {
+          ...rawRate('zero-closed-msg', '405', 13, 18, 0),
+          TimeUpdated: '/Date(1798186487144-0800)/',
+        },
+        {
+          ...rawRate('zero-free-lower', '405', 18, 22, 0),
+          TimeUpdated: '/Date(1798186487144-0800)/',
+        },
+        // Sparse payload omitting TimeUpdated completely: NOT treated as MinValue!
+        { TripName: 'sparse-positive', StateRoute: '520', CurrentToll: 335 },
+      ],
+      {
+        Trips: [
+          { TripName: 'neg-toll', Toll: -1, Message: 'CLOSED' },
+          { TripName: 'zero-blank-msg', Toll: 0, Message: '' },
+          { TripName: 'zero-closed-msg', Toll: 0, Message: 'HOV ONLY' },
+          { TripName: 'zero-free-lower', Toll: 0, Message: ' free ' },
+        ],
+      },
+    );
+
+    const result = await runToolContract(getTollRates, {});
+    const rows = (
+      result.structuredContent as {
+        rates: Array<{ tripName?: string; tollRateInDollars?: number; message?: string }>;
+      }
+    ).rates;
+    const byTrip = new Map(rows.map((r) => [r.tripName, r]));
+
+    expect(byTrip.get('neg-toll')).not.toHaveProperty('tollRateInDollars');
+    expect(byTrip.get('neg-toll')?.message).toBe('CLOSED');
+    expect(byTrip.get('min-val-positive')).not.toHaveProperty('tollRateInDollars');
+    expect(byTrip.get('zero-blank-msg')).not.toHaveProperty('tollRateInDollars');
+    expect(byTrip.get('zero-blank-msg')).not.toHaveProperty('message');
+    expect(byTrip.get('zero-closed-msg')).not.toHaveProperty('tollRateInDollars');
+    expect(byTrip.get('zero-closed-msg')?.message).toBe('HOV ONLY');
+    expect(byTrip.get('zero-free-lower')).toMatchObject({ tollRateInDollars: 0, message: 'free' });
+    expect(byTrip.get('sparse-positive')).toMatchObject({ tollRateInDollars: 3.35 });
+  });
+
+  it('degrades cleanly when GetTollTripRatesAsJson is unavailable, keeping $0.00 with a notice (#77)', async () => {
+    http.route({
+      match: TOLLS_URL,
+      respond: () =>
+        Response.json([
+          {
+            ...rawRate('167tp01886', '167', 18.86, 17.36, 0),
+            TimeUpdated: '/Date(1798186487144-0800)/',
+          },
+          {
+            ...rawRate('167tp01898', '167', 18.98, 12.2, 0),
+            TimeUpdated: '/Date(-62135568000000-0800)/',
+          },
+        ]),
+    });
+    http.route({
+      match: TRIP_RATES_URL,
+      respond: () =>
+        new Response('Bad Request', { status: 400, headers: { 'content-type': 'text/plain' } }),
+    });
+
+    const result = await runToolContract(getTollRates, {});
+    expect(result.isError).toBeFalsy();
+    const sc = result.structuredContent as {
+      rates: Array<{ tripName?: string; tollRateInDollars?: number }>;
+      notice: string;
+    };
+    const activeZero = sc.rates.find((r) => r.tripName === '167tp01886');
+    const minVal = sc.rates.find((r) => r.tripName === '167tp01898');
+    // Rule 3: active 0 kept when trip-rate read fails; Rule 1 still drops MinValue.
+    expect(activeZero?.tollRateInDollars).toBe(0);
+    expect(minVal).not.toHaveProperty('tollRateInDollars');
+    expect(sc.notice).toContain('Toll sign messages could not be read (WSDOT answered HTTP 400)');
+    expect(sc.notice).toContain('$0.00');
+    expect(wireText(result)).toContain('Toll sign messages could not be read');
+  });
+
+  it('propagates invalid_access_code from GetTollTripRatesAsJson instead of degrading (#77)', async () => {
+    http.route({
+      match: TOLLS_URL,
+      respond: () => Response.json([rawRate('t', '520', 1, 2, 135)]),
+    });
+    http.route({
+      match: TRIP_RATES_URL,
+      respond: () => new Response('Unauthorized', { status: 401 }),
+    });
+
+    const result = await runToolContract(getTollRates, {});
+    expect(wireError(result).data).toMatchObject({ reason: 'invalid_access_code' });
   });
 });

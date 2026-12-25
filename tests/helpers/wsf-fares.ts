@@ -13,12 +13,7 @@ export const FARES_TRIP_DATE = '2026-11-13';
 
 /** A captured `farelineitems/{FARES_TRIP_DATE}/{from}/{to}/{roundTrip}` body. */
 export type FareCapture =
-  | '1-10-oneway'
-  | '1-10-roundtrip'
-  | '10-1-oneway'
-  | '3-7-oneway'
-  | '7-3-oneway'
-  | '7-3-roundtrip';
+  '1-10-oneway' | '1-10-roundtrip' | '10-1-oneway' | '3-7-oneway' | '7-3-oneway' | '7-3-roundtrip';
 
 /** The captured line items, parsed fresh on every call so a test cannot mutate another's copy. */
 export function fareLineItems(capture: FareCapture): RawFareLineItem[] {

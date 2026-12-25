@@ -7,12 +7,13 @@ import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { escapeMarkdownInline } from '@cyanheads/mcp-ts-core/utils';
 import { resolveTripDate, tripDateInput } from '@/mcp-server/tools/ferry-trip-rejection.js';
-import { CALL_BUDGET_MS, getFerryApiService } from '@/services/ferry/ferry-service.js';
+import { getFerryApiService } from '@/services/ferry/ferry-service.js';
+import { CALL_BUDGET_MS } from '@/services/wsdot-http.js';
 
 export const getFerryRoutes = tool('wsdot_get_ferry_routes', {
   title: 'Get Ferry Routes',
   description:
-    'Returns the main WSF ferry routes operating on a given date, each with the directed terminal pairs it serves that day (terminalPairs) — departing and arriving terminal IDs and names, which are exactly the pairs wsdot_get_ferry_schedule accepts for that date. Route IDs correspond to impactedRouteIds in ferry alerts from wsdot_get_ferry_alerts, though some alert route IDs (seasonal, San Juan interisland, or Sidney B.C.) may not appear in this list. For the full terminal list with coordinates, use wsdot_get_ferry_terminals.',
+    'Returns the main WSF ferry routes operating on a given date, each with its typical crossing time, whether it takes vehicle reservations, and the directed terminal pairs it serves that day (terminalPairs) — departing and arriving terminal IDs and names, which are exactly the pairs wsdot_get_ferry_schedule accepts for that date. Route IDs correspond to impactedRouteIds in ferry alerts from wsdot_get_ferry_alerts, though some alert route IDs (seasonal, San Juan interisland, or Sidney B.C.) may not appear in this list. For the full terminal list with coordinates, use wsdot_get_ferry_terminals.',
   annotations: { readOnlyHint: true },
   input: z.object({
     tripDate: tripDateInput,
@@ -31,11 +32,24 @@ export const getFerryRoutes = tool('wsdot_get_ferry_routes', {
             routeAbbrev: z
               .string()
               .optional()
-              .describe('Short route abbreviation (e.g. "SEA-BBI").'),
+              .describe('Short route abbreviation (e.g. "sea-bi").'),
             description: z
               .string()
               .optional()
               .describe('Full route description (e.g. "Seattle/Bainbridge Island").'),
+            crossingTimeInMinutes: z
+              .number()
+              .int()
+              .optional()
+              .describe(
+                "Typical crossing duration in minutes. Absent on multi-stop San Juan Islands (Route 9), where crossing time varies by island pair — use wsdot_get_ferry_schedule's arrivalTime for those pairs.",
+              ),
+            takesReservations: z
+              .boolean()
+              .optional()
+              .describe(
+                'Whether WSF accepts vehicle reservations on this route (true on Port Townsend/Coupeville and Anacortes/San Juan Islands).',
+              ),
             terminalPairs: z
               .array(
                 z
@@ -151,6 +165,10 @@ export const getFerryRoutes = tool('wsdot_get_ferry_routes', {
       lines.push(`### ${escapeMarkdownInline(name)}`);
       if (r.routeAbbrev != null) lines.push(`**Abbrev:** ${escapeMarkdownInline(r.routeAbbrev)}`);
       if (r.routeId != null) lines.push(`**Route ID:** ${r.routeId}`);
+      if (r.crossingTimeInMinutes != null)
+        lines.push(`**Crossing time:** ${r.crossingTimeInMinutes} min`);
+      if (typeof r.takesReservations === 'boolean')
+        lines.push(`**Vehicle reservations:** ${r.takesReservations ? 'Yes' : 'No'}`);
       if (r.terminalPairs?.length === 0) {
         lines.push('**Terminal pairs:** none served on this date');
       } else if (r.terminalPairs) {

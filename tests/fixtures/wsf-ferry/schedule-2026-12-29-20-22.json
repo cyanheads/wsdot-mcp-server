@@ -1,0 +1,248 @@
+{
+  "ScheduleID": 199,
+  "ScheduleName": "Winter 2027",
+  "ScheduleSeason": 3,
+  "SchedulePDFUrl": "http://www.wsdot.wa.gov/ferries/pdf/2027Winter.pdf",
+  "ScheduleStart": "/Date(1798358400000-0800)/",
+  "ScheduleEnd": "/Date(1805526000000-0700)/",
+  "AllRoutes": [15],
+  "TerminalCombos": [
+    {
+      "DepartingTerminalID": 20,
+      "DepartingTerminalName": "Southworth",
+      "ArrivingTerminalID": 22,
+      "ArrivingTerminalName": "Vashon Island",
+      "SailingNotes": "Loading of Vashon-destined vehicles will terminate 5 minutes prior to printed departure time on all multiple-destination sailings.",
+      "Annotations": [
+        "Loads foot passengers <i>only</i>.",
+        "Via Fauntleroy, crossing time approximately 50 minutes."
+      ],
+      "Times": [
+        {
+          "DepartingTime": "/Date(1798546200000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 19,
+          "VesselName": "Kittitas",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [15],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798549200000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 1,
+          "VesselName": "Cathlamet",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 2,
+          "Routes": [15],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798552200000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 19,
+          "VesselName": "Kittitas",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [15],
+          "AnnotationIndexes": [0]
+        },
+        {
+          "DepartingTime": "/Date(1798555500000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 1,
+          "VesselName": "Cathlamet",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 2,
+          "Routes": [15],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798557600000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 19,
+          "VesselName": "Kittitas",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [15],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798559700000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 15,
+          "VesselName": "Issaquah",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 3,
+          "Routes": [15],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798563300000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 19,
+          "VesselName": "Kittitas",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [15],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798564800000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 15,
+          "VesselName": "Issaquah",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 3,
+          "Routes": [15],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798568400000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 1,
+          "VesselName": "Cathlamet",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 2,
+          "Routes": [15],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798570800000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 15,
+          "VesselName": "Issaquah",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 3,
+          "Routes": [15],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798575300000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 19,
+          "VesselName": "Kittitas",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [15],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798578000000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 1,
+          "VesselName": "Cathlamet",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 2,
+          "Routes": [15],
+          "AnnotationIndexes": [1]
+        },
+        {
+          "DepartingTime": "/Date(1798582800000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 1,
+          "VesselName": "Cathlamet",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 2,
+          "Routes": [15],
+          "AnnotationIndexes": [1]
+        },
+        {
+          "DepartingTime": "/Date(1798589700000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 19,
+          "VesselName": "Kittitas",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [15],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798591500000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 15,
+          "VesselName": "Issaquah",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 3,
+          "Routes": [15],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798593600000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 1,
+          "VesselName": "Cathlamet",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 2,
+          "Routes": [15],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798597500000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 15,
+          "VesselName": "Issaquah",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 3,
+          "Routes": [15],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798603200000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 15,
+          "VesselName": "Issaquah",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 3,
+          "Routes": [15],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798615200000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 19,
+          "VesselName": "Kittitas",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [15],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1798619700000-0800)/",
+          "ArrivingTime": null,
+          "LoadingRule": 3,
+          "VesselID": 19,
+          "VesselName": "Kittitas",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [15],
+          "AnnotationIndexes": []
+        }
+      ],
+      "AnnotationsIVR": [
+        "Loads foot passengers only.",
+        "Via Fauntleroy, crossing time approximately 50 minutes."
+      ]
+    }
+  ]
+}

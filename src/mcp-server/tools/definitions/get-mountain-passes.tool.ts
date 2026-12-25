@@ -8,6 +8,7 @@ import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { escapeMarkdownInline } from '@cyanheads/mcp-ts-core/utils';
 import { coordinatePair } from '@/mcp-server/tools/coordinate-pair.js';
 import { getTrafficApiService } from '@/services/traffic/traffic-service.js';
+import { CALL_BUDGET_MS } from '@/services/wsdot-http.js';
 
 export const getMountainPasses = tool('wsdot_get_mountain_passes', {
   title: 'Get Mountain Pass Conditions',
@@ -108,6 +109,15 @@ export const getMountainPasses = tool('wsdot_get_mountain_passes', {
       reason: 'api_unavailable',
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'WSDOT Traffic API is unreachable or returns a non-2xx response after retries.',
+      retryable: true,
+      recovery:
+        'Retry in 30 seconds. If the issue persists, check wsdot.wa.gov for service status.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'retry_deadline_exceeded',
+      code: JsonRpcErrorCode.Timeout,
+      when: `The WSDOT Traffic API request did not finish within its ${CALL_BUDGET_MS / 1000}-second budget, retries included.`,
       retryable: true,
       recovery:
         'Retry in 30 seconds. If the issue persists, check wsdot.wa.gov for service status.',

@@ -1,6 +1,6 @@
 /**
- * @fileoverview Renders a ferry time for `format()` as its Pacific wall-clock form followed by the
- * UTC instant it was derived from.
+ * @fileoverview Renders a timestamp (ferry times and toll rate history `setAt`/`setAtLocal`) for
+ * `format()` as its Pacific wall-clock form followed by the UTC instant it was derived from.
  * @module mcp-server/tools/local-time
  */
 

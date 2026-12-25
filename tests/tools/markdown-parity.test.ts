@@ -12,8 +12,10 @@ import { getFerrySchedule } from '@/mcp-server/tools/definitions/get-ferry-sched
 import { getFerryTerminals } from '@/mcp-server/tools/definitions/get-ferry-terminals.tool.js';
 import { getMountainPasses } from '@/mcp-server/tools/definitions/get-mountain-passes.tool.js';
 import { getTerminalSpace } from '@/mcp-server/tools/definitions/get-terminal-space.tool.js';
+import { getTollRateHistory } from '@/mcp-server/tools/definitions/get-toll-rate-history.tool.js';
 import { getTollRates } from '@/mcp-server/tools/definitions/get-toll-rates.tool.js';
 import { getTravelTimes } from '@/mcp-server/tools/definitions/get-travel-times.tool.js';
+import { getVesselHistory } from '@/mcp-server/tools/definitions/get-vessel-history.tool.js';
 import { getVesselLocations } from '@/mcp-server/tools/definitions/get-vessel-locations.tool.js';
 import { searchAlerts } from '@/mcp-server/tools/definitions/search-alerts.tool.js';
 import { searchCameras } from '@/mcp-server/tools/definitions/search-cameras.tool.js';
@@ -83,10 +85,29 @@ describe('upstream text survives CommonMark parsing', () => {
       () => getTerminalSpace.format!({ terminals: [{ terminalName: value, departingSpaces: [] }] }),
     ],
     ['tolls', () => getTollRates.format!({ rates: [{ message: value }] })],
+    [
+      'toll rate history',
+      () =>
+        getTollRateHistory.format!({
+          rates: [
+            {
+              tripName: '405tp02898',
+              version: 1,
+              setAt: '2026-12-24T15:00:38.000Z',
+              setAtLocal: '2026-12-24T07:00:38.000-08:00',
+              message: value,
+            },
+          ],
+        }),
+    ],
     ['travel times', () => getTravelTimes.format!({ corridors: [{ description: value }] })],
     [
       'vessels',
       () => getVesselLocations.format!({ vessels: [{ vesselName: value, opRouteAbbrev: [] }] }),
+    ],
+    [
+      'vessel history',
+      () => getVesselHistory.format!({ sailings: [{ vessel: value, departing: 'Bainbridge' }] }),
     ],
     ['highway alerts', () => searchAlerts.format!({ alerts: [{ extendedDescription: value }] })],
     ['cameras', () => searchCameras.format!({ cameras: [{ description: value }] })],
@@ -133,6 +154,20 @@ describe('upstream text survives CommonMark parsing', () => {
       () =>
         getFerryAlerts.format!({
           alerts: [{ impactedRouteIds: [], publishDate: utc, publishDateLocal: local }],
+        }),
+    ],
+    [
+      'toll rate history',
+      () =>
+        getTollRateHistory.format!({
+          rates: [{ tripName: '405tp02898', version: 1, setAt: utc, setAtLocal: local }],
+        }),
+    ],
+    [
+      'vessel history',
+      () =>
+        getVesselHistory.format!({
+          sailings: [{ scheduledDepart: utc, scheduledDepartLocal: local }],
         }),
     ],
   ] as const;

@@ -11,8 +11,9 @@ import {
   tripDateInput,
   tripLookupFailure,
 } from '@/mcp-server/tools/ferry-trip-rejection.js';
-import { CALL_BUDGET_MS, getFerryApiService } from '@/services/ferry/ferry-service.js';
+import { getFerryApiService } from '@/services/ferry/ferry-service.js';
 import type { FerryFares } from '@/services/ferry/types.js';
+import { CALL_BUDGET_MS } from '@/services/wsdot-http.js';
 
 /** A dollar amount with cents, or as WSF gave it when it carries finer precision than cents. */
 function dollars(amount: number): string {

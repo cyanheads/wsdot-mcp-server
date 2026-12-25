@@ -1,14 +1,39 @@
 /**
  * @fileoverview Shared upstream-HTTP handling for the WSDOT Traffic and WSF Ferry services.
- * Owns the three things both services must get identically right: keeping the access code out
- * of every error payload, classifying network/timeout failures, and turning a non-2xx (or an
- * HTML/auth-shaped) response into the `invalid_access_code` / `api_unavailable` contract the
- * tools declare.
+ * Owns the shared call budget, classified fetch + body read + JSON parse + root-shape check,
+ * credential scrubbing, and non-2xx / HTML / auth-error classification so every upstream read
+ * across both services enforces identical timeout, retry, and secret-containment guarantees.
  * @module services/wsdot-http
  */
 
 import type { Context } from '@cyanheads/mcp-ts-core';
-import { configurationError, serviceUnavailable, timeout } from '@cyanheads/mcp-ts-core/errors';
+import {
+  configurationError,
+  JsonRpcErrorCode,
+  McpError,
+  serviceUnavailable,
+  timeout,
+} from '@cyanheads/mcp-ts-core/errors';
+import { withRetry } from '@cyanheads/mcp-ts-core/utils';
+
+/**
+ * Total wall-clock budget for every upstream request one tool call makes — each attempt,
+ * backoff, and chained request — kept under the 60 s request timeout MCP SDK clients default to,
+ * so a slow upstream reaches the caller as this server's classified `Timeout`
+ * (`retry_deadline_exceeded`) rather than as a transport timeout.
+ */
+export const CALL_BUDGET_MS = 50_000;
+
+/** Default per-attempt timeout in milliseconds for a single upstream HTTP fetch and body read. */
+export const UPSTREAM_TIMEOUT_MS = 15_000;
+
+/** Expected root JSON shape of a successful upstream API response. */
+export type ExpectedJsonShape = 'array' | 'object' | 'string';
+
+/** Compute an epoch-ms deadline from now using {@link CALL_BUDGET_MS}. */
+export function callDeadline(budgetMs = CALL_BUDGET_MS): number {
+  return Date.now() + budgetMs;
+}
 
 /** Env var holding the credential both APIs authenticate with. Named in every access-code error. */
 const ACCESS_CODE_ENV = 'WSDOT_ACCESS_CODE';
@@ -48,6 +73,37 @@ export interface UpstreamCheck {
   service: string;
 }
 
+/** Options for {@link fetchUpstreamJson}. */
+export interface UpstreamJsonRequest {
+  /** Base retry backoff delay in milliseconds. Defaults to `1000`. */
+  baseDelayMs?: number;
+  /** Request context carrying the caller cancellation signal. */
+  ctx: Context;
+  /**
+   * Epoch ms by which the request (every attempt and backoff) must settle.
+   * Defaults to `Date.now() + CALL_BUDGET_MS`.
+   */
+  deadlineAt?: number;
+  /** Expected root JSON type on a successful response (after `onParsed`). */
+  expectedShape: ExpectedJsonShape;
+  /**
+   * Optional hook run on non-2xx responses after reading the body and before
+   * {@link assertUpstreamJson} — e.g. WSF's trip-date rejection check on HTTP 400.
+   */
+  onNonOkBody?: (check: UpstreamCheck) => void;
+  /**
+   * Optional hook run on HTTP 200 after `JSON.parse` succeeds and before root-shape validation —
+   * e.g. WSF's HTTP 200 `{"Message": "..."}` validation error check.
+   */
+  onParsed?: (parsed: unknown, info: { endpoint: string; status: number }) => void;
+  /** Display name of the upstream API, used in error messages and retry operation names. */
+  service: string;
+  /** Per-attempt timeout ceiling in milliseconds. Defaults to {@link UPSTREAM_TIMEOUT_MS}. */
+  timeoutMs?: number;
+  /** Full request URL including the access code query parameter. */
+  url: string;
+}
+
 /**
  * Drop the query string — it carries `AccessCode` / `apiaccesscode`. Error payloads, messages,
  * and log fields use this form so the credential never leaves the process.
@@ -58,7 +114,7 @@ export function redactUrl(url: string): string {
 }
 
 /** Replace any credential assignment inside free text with a placeholder. */
-function scrub(text: string): string {
+export function scrubCredentials(text: string): string {
   return text.replace(CREDENTIAL_ASSIGNMENT, REDACTED);
 }
 
@@ -81,46 +137,154 @@ function rejectsAccessCode(status: number, body: string): boolean {
   return status >= 400 && status < 500 && NAMES_ACCESS_CODE.test(body);
 }
 
+function matchesJsonShape(value: unknown, expected: ExpectedJsonShape): boolean {
+  switch (expected) {
+    case 'array':
+      return Array.isArray(value);
+    case 'object':
+      return value !== null && typeof value === 'object' && !Array.isArray(value);
+    case 'string':
+      return typeof value === 'string';
+  }
+}
+
+function jsonTypeLabel(value: unknown): string {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'array';
+  return typeof value;
+}
+
 /**
- * Fetch `url`, cancelling on `ctx.signal` or after `timeoutMs`.
+ * Fetch `url` and read its response body as text under a single timeout/cancellation boundary.
  *
- * Network rejections are re-thrown as classified `McpError`s carrying only `endpoint`: Bun and
- * Node attach the requested URL — access code and all — to network errors as `error.path`, so the
- * raw rejection is never re-thrown, chained as `cause`, or logged. Only its message survives,
- * scrubbed.
- *
- * @param url - Full request URL including the access code.
- * @param endpoint - The same URL with its query string removed ({@link redactUrl}).
+ * Network and body-read rejections are re-thrown as classified `McpError`s carrying only
+ * `endpoint`: Bun and Node attach the requested URL — access code and all — to network and
+ * socket-drop errors as `error.path`, so the raw rejection is never re-thrown, chained as `cause`,
+ * or logged. Only its message survives, scrubbed.
  */
-export async function fetchUpstream(
+async function fetchAndReadText(
   url: string,
   endpoint: string,
   service: string,
   timeoutMs: number,
   ctx: Context,
-): Promise<Response> {
-  const signal = ctx.signal.aborted
-    ? ctx.signal
-    : AbortSignal.any([ctx.signal, AbortSignal.timeout(timeoutMs)]);
+  retrySignal: AbortSignal,
+): Promise<{ body: string; response: Response }> {
+  const signal = retrySignal.aborted
+    ? retrySignal
+    : AbortSignal.any([retrySignal, AbortSignal.timeout(timeoutMs)]);
   try {
-    return await fetch(url, { signal });
+    const response = await fetch(url, { signal });
+    const body = await response.text();
+    return { body, response };
   } catch (cause) {
     if (ctx.signal.aborted) {
       throw timeout(`${service} request cancelled.`, { url: endpoint });
     }
     const name = cause instanceof Error ? cause.name : '';
-    if (name === 'TimeoutError' || name === 'AbortError') {
+    if (signal.aborted || name === 'TimeoutError' || name === 'AbortError') {
       throw timeout(`${service} request timed out after ${timeoutMs}ms.`, {
         url: endpoint,
         timeoutMs,
       });
     }
-    const detail = scrub(cause instanceof Error ? cause.message : String(cause));
+    const detail = scrubCredentials(cause instanceof Error ? cause.message : String(cause));
     throw serviceUnavailable(`${service} request failed: ${detail}`, {
       url: endpoint,
       reason: 'api_unavailable',
     });
   }
+}
+
+/**
+ * Fetch, read, classify, parse, and root-shape-validate a JSON response from WSDOT/WSF under
+ * {@link CALL_BUDGET_MS} (or a caller-supplied shared `deadlineAt`).
+ *
+ * Transient failures — network errors, mid-body timeouts/drops, HTTP 408/429 and 5xx responses,
+ * and empty or truncated/malformed JSON bodies — are retried by `withRetry` within the remaining
+ * deadline. Deterministic failures — caller cancellation, `invalid_access_code`, other non-auth
+ * 4xx responses, WSF validation rejections, and valid JSON whose root type mismatches
+ * `expectedShape` (including `null`) — fail immediately without retrying.
+ */
+export function fetchUpstreamJson<T>(request: UpstreamJsonRequest): Promise<T> {
+  const {
+    url,
+    service,
+    expectedShape,
+    ctx,
+    deadlineAt = callDeadline(),
+    timeoutMs = UPSTREAM_TIMEOUT_MS,
+    baseDelayMs = 1000,
+    onNonOkBody,
+    onParsed,
+  } = request;
+  const endpoint = redactUrl(url);
+  const deadlineMs = Math.max(0, deadlineAt - Date.now());
+
+  return withRetry(
+    async ({ signal: retrySignal, remainingMs }) => {
+      const attemptTimeoutMs = Math.min(timeoutMs, Math.max(0, remainingMs));
+      const { body, response } = await fetchAndReadText(
+        url,
+        endpoint,
+        service,
+        attemptTimeoutMs,
+        ctx,
+        retrySignal,
+      );
+
+      // The body is read before any status check: an unregistered access code or rejected trip
+      // date comes back in the body of a 400, which a status-first throw would discard unread.
+      if (!response.ok) {
+        onNonOkBody?.({ body, endpoint, response, service });
+      }
+      assertUpstreamJson({ body, endpoint, response, service });
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(body);
+      } catch (err) {
+        const trimmed = body.trim();
+        const snippet = cap(scrubCredentials(body).trim());
+        const detail = scrubCredentials(err instanceof Error ? err.message : String(err));
+        throw serviceUnavailable(
+          trimmed === ''
+            ? `${service} returned an empty response body.`
+            : `${service} returned malformed JSON: ${detail}`,
+          {
+            url: endpoint,
+            status: response.status,
+            ...(snippet !== '' && { body: snippet }),
+            reason: 'api_unavailable',
+          },
+        );
+      }
+
+      onParsed?.(parsed, { endpoint, status: response.status });
+
+      if (!matchesJsonShape(parsed, expectedShape)) {
+        throw serviceUnavailable(
+          `${service} returned an unexpected JSON response (${jsonTypeLabel(parsed)}; expected ${expectedShape}).`,
+          {
+            url: endpoint,
+            status: response.status,
+            reason: 'api_unavailable',
+            retryable: false,
+          },
+        );
+      }
+
+      return parsed as T;
+    },
+    {
+      // Caller-visible: opens the deadline-exceeded message and rides an exhausted error's
+      // data.operation, so it names the request, never an internal class or method.
+      operation: `${service} request`,
+      baseDelayMs,
+      signal: ctx.signal,
+      deadlineMs,
+    },
+  );
 }
 
 /**
@@ -138,7 +302,7 @@ export function assertUpstreamJson({ body, endpoint, response, service }: Upstre
   // Success bodies are the hot path and can be large — nothing below touches them.
   if (response.ok && !htmlPage && !htmlBody) return;
 
-  const scrubbed = scrub(body).trim();
+  const scrubbed = scrubCredentials(body).trim();
   const snippet = cap(scrubbed);
   const upstream = htmlBody || snippet === '' ? '' : ` Upstream: "${snippet}".`;
 
@@ -170,9 +334,40 @@ export function assertUpstreamJson({ body, endpoint, response, service }: Upstre
       status: response.status,
       body: snippet,
       reason: 'api_unavailable',
-      // 4xx is a client error that won't succeed on retry — mark non-retryable so withRetry
-      // fails fast instead of burning all attempts (the data.retryable === false opt-out).
-      ...(response.status >= 400 && response.status < 500 && { retryable: false }),
+      // Most 4xx statuses are deterministic client errors that won't succeed on retry — mark
+      // non-retryable so withRetry fails fast (the data.retryable === false opt-out), while
+      // leaving transient 408 Request Timeout and 429 Too Many Requests retryable.
+      ...(response.status >= 400 &&
+        response.status < 500 &&
+        response.status !== 408 &&
+        response.status !== 429 && { retryable: false }),
     });
+  }
+}
+
+/**
+ * A server-authored phrase naming why a secondary upstream request failed, for degraded notices
+ * (e.g. `"WSF answered HTTP 503"`, `"the request timed out"`, `"the request failed"`).
+ */
+export function upstreamFailureDetail(err: unknown, upstream: string): string {
+  if (!(err instanceof McpError)) return 'the request failed';
+  if (err.code === JsonRpcErrorCode.Timeout) return 'the request timed out';
+  const status = err.data?.status;
+  return typeof status === 'number' && status >= 400
+    ? `${upstream} answered HTTP ${status}`
+    : 'the request failed';
+}
+
+/**
+ * Rethrow failures on a secondary upstream read that must never degrade silently: caller
+ * cancellation, unclassified defects (non-`McpError`), and `invalid_access_code` (server config).
+ */
+export function assertDegradableUpstreamError(err: unknown, ctx: Context): void {
+  if (
+    ctx.signal.aborted ||
+    !(err instanceof McpError) ||
+    err.data?.reason === 'invalid_access_code'
+  ) {
+    throw err;
   }
 }

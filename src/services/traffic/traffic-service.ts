@@ -1,18 +1,33 @@
 /**
  * @fileoverview WSDOT Traffic API service — mountain passes, alerts, travel times,
- * toll rates, border crossings, and cameras.
+ * toll rates, toll rate history, border crossings, and cameras.
  * @module services/traffic/traffic-service
  */
 
 import type { Context } from '@cyanheads/mcp-ts-core';
 import type { AppConfig } from '@cyanheads/mcp-ts-core/config';
 import type { StorageService } from '@cyanheads/mcp-ts-core/storage';
-import { withRetry } from '@cyanheads/mcp-ts-core/utils';
 import { getServerConfig } from '@/config/server-config.js';
 import { htmlTextField, nonBlank, textField } from '@/services/text-field.js';
-import { wcfDateField } from '@/services/wcf-date.js';
-import { assertUpstreamJson, fetchUpstream, redactUrl } from '@/services/wsdot-http.js';
-import { routeMatches } from './route-match.js';
+import {
+  formatWsdotPacificDateTime,
+  isWcfMinValue,
+  wcfDateField,
+  wcfDateFieldWithLocal,
+} from '@/services/wcf-date.js';
+import {
+  assertDegradableUpstreamError,
+  callDeadline,
+  type ExpectedJsonShape,
+  fetchUpstreamJson,
+  upstreamFailureDetail,
+} from '@/services/wsdot-http.js';
+import {
+  findWrongTypeRoutes,
+  parseRouteFilter,
+  routeFilterMatchesRoad,
+  type WrongTypeSuggestion,
+} from './route-match.js';
 import type {
   BorderCrossing,
   Camera,
@@ -22,19 +37,46 @@ import type {
   RawCamera,
   RawHighwayAlert,
   RawMountainPass,
+  RawRoadTimePoint,
   RawRoadwayLocation,
   RawTollRate,
+  RawTollTripRate,
+  RawTollTripRateVersion,
   RawTravelRestriction,
   RawTravelTime,
+  RoadTimePoint,
   RoadwayLocation,
+  TollMetadataStatus,
   TollRate,
+  TollRateHistoryEntry,
+  TollRateHistoryResult,
+  TollRatesResult,
+  TollTripMetadata,
+  TollTripRatesStatus,
   TravelRestriction,
   TravelTime,
 } from './types.js';
 
 const BASE_URL = 'https://www.wsdot.wa.gov/Traffic/api';
-const TIMEOUT_MS = 15_000;
 const SERVICE = 'WSDOT Traffic API';
+
+/** One-hour history query window expected by `GetTripRatesByDateAsJson`. */
+const TOLL_HISTORY_WINDOW_MS = 60 * 60 * 1_000;
+
+/** TTL for cached static toll trip metadata from `GetTollRatesAsJson` (1 hour). */
+const TOLL_METADATA_TTL_MS = 60 * 60 * 1_000;
+
+/** Reports whether a dynamic toll sign message explicitly announces a free lane. */
+function isFreeMessage(message: string | undefined): boolean {
+  return message?.trim().toUpperCase() === 'FREE';
+}
+
+/** Immutable snapshot of static toll trip metadata cached from `GetTollRatesAsJson`. */
+interface CachedTollMetadata {
+  readonly byTripName: ReadonlyMap<string, TollTripMetadata>;
+  readonly cachedAt: number;
+  readonly knownRoutes: readonly string[];
+}
 
 /** Alert search parameters (client-side filtering against GetAlertsAsJson). */
 export interface AlertSearchParams {
@@ -54,38 +96,86 @@ export interface CameraSearchParams {
 }
 
 export class TrafficApiService {
+  /**
+   * Static toll trip metadata (`TripName` → route, direction, endpoint labels) cached from
+   * `GetTollRatesAsJson` for up to {@link TOLL_METADATA_TTL_MS}. Entries are frozen and public,
+   * safe to share across callers and tenants; in-flight promises are never shared so one caller's
+   * abort or deadline never poisons another.
+   */
+  private tollMetadataCache: CachedTollMetadata | undefined;
+
   constructor(_config: AppConfig, _storage: StorageService) {}
+
+  private readCachedTollMetadata(): CachedTollMetadata | undefined {
+    const cache = this.tollMetadataCache;
+    if (!cache) return;
+    if (Date.now() - cache.cachedAt >= TOLL_METADATA_TTL_MS) {
+      this.tollMetadataCache = undefined;
+      return;
+    }
+    return cache;
+  }
+
+  private cacheTollMetadata(rawRates: readonly RawTollRate[]): CachedTollMetadata {
+    const byTripName = new Map<string, TollTripMetadata>();
+    const routes = new Set<string>();
+    for (const r of rawRates) {
+      const stateRoute = nonBlank(r.StateRoute);
+      if (stateRoute != null) routes.add(stateRoute);
+      const tripName = nonBlank(r.TripName);
+      if (tripName == null) continue;
+      const key = tripName.toLowerCase();
+      if (byTripName.has(key)) continue;
+      const travelDirection = nonBlank(r.TravelDirection);
+      const startLocationName = nonBlank(r.StartLocationName);
+      const endLocationName = nonBlank(r.EndLocationName);
+      byTripName.set(
+        key,
+        Object.freeze({
+          tripName,
+          ...(stateRoute != null && { stateRoute }),
+          ...(travelDirection != null && { travelDirection }),
+          ...(startLocationName != null && { startLocationName }),
+          ...(endLocationName != null && { endLocationName }),
+        }),
+      );
+    }
+    const snapshot: CachedTollMetadata = Object.freeze({
+      byTripName,
+      knownRoutes: Object.freeze([...routes]),
+      cachedAt: Date.now(),
+    });
+    if (byTripName.size > 0) {
+      this.tollMetadataCache = snapshot;
+    }
+    return snapshot;
+  }
 
   private accessCode(): string {
     return getServerConfig().accessCode;
   }
 
-  private fetchJson<T>(path: string, ctx: Context): Promise<T> {
+  private fetchJson<T>(
+    path: string,
+    expectedShape: ExpectedJsonShape,
+    ctx: Context,
+    deadlineAt?: number,
+  ): Promise<T> {
     const url = `${BASE_URL}/${path}${path.includes('?') ? '&' : '?'}AccessCode=${this.accessCode()}`;
-    const endpoint = redactUrl(url);
-    return withRetry(
-      async () => {
-        const response = await fetchUpstream(url, endpoint, SERVICE, TIMEOUT_MS, ctx);
-        // The body is read before any status check: an unregistered access code comes back as a
-        // 400 whose body carries WSDOT's own explanation, which a status-first throw discards.
-        const body = await response.text();
-        assertUpstreamJson({ body, endpoint, response, service: SERVICE });
-        return JSON.parse(body) as T;
-      },
-      {
-        // Caller-visible on an exhausted error's data.operation, so it names the request, never
-        // this method.
-        operation: `${SERVICE} request`,
-        baseDelayMs: 1000,
-        signal: ctx.signal,
-      },
-    );
+    return fetchUpstreamJson<T>({
+      url,
+      service: SERVICE,
+      expectedShape,
+      ctx,
+      ...(deadlineAt !== undefined && { deadlineAt }),
+    });
   }
 
   async getMountainPasses(ctx: Context): Promise<MountainPass[]> {
     ctx.log.info('Fetching mountain pass conditions');
     const passes = await this.fetchJson<RawMountainPass[]>(
       'MountainPassConditions/MountainPassConditionsREST.svc/GetMountainPassConditionsAsJson',
+      'array',
       ctx,
     );
     return passes.map((p) => {
@@ -118,6 +208,7 @@ export class TrafficApiService {
   ): Promise<{ alerts: HighwayAlert[]; feedCategories: string[] }> {
     const result = await this.fetchJson<RawHighwayAlert[]>(
       'HighwayAlerts/HighwayAlertsREST.svc/GetAlertsAsJson',
+      'array',
       ctx,
     );
     let alerts = result.map(normalizeAlert);
@@ -131,16 +222,16 @@ export class TrafficApiService {
     }
 
     if (params.stateRoute) {
-      // Compare route designations (not a roadName substring) so "90" matches I-90 without also
-      // matching SR 290, natural forms ("I-90") resolve against the feed's bare "090", and a
-      // prefixed filter such as "SR 26" does not pull in US 26.
-      const target = params.stateRoute;
+      // Compare parsed route designations (supporting multi-route filters, Unicode dashes, and
+      // WSDOT spur/couplet/direction suffixes) so "90" matches I-90 without matching SR 290,
+      // natural forms ("I-90") resolve against bare "090", and "SR 26" never pulls in US 26.
+      const parsedFilter = parseRouteFilter(params.stateRoute);
       alerts = alerts.filter((a) => {
         const start = a.startRoadwayLocation?.roadName;
         const end = a.endRoadwayLocation?.roadName;
         return (
-          (start != null && routeMatches(target, start)) ||
-          (end != null && routeMatches(target, end))
+          (start != null && routeFilterMatchesRoad(parsedFilter, start)) ||
+          (end != null && routeFilterMatchesRoad(parsedFilter, end))
         );
       });
     }
@@ -170,6 +261,7 @@ export class TrafficApiService {
     ctx.log.info('Fetching travel times');
     const times = await this.fetchJson<RawTravelTime[]>(
       'TravelTimes/TravelTimesREST.svc/GetTravelTimesAsJson',
+      'array',
       ctx,
     );
     return times.map((t) => ({
@@ -181,50 +273,211 @@ export class TrafficApiService {
       ...wcfDateField('timeUpdated', t.TimeUpdated),
       ...(t.Distance != null && { distanceInMiles: t.Distance }),
       ...(t.StartPoint != null && {
-        startPoint: {
-          ...textField('roadName', t.StartPoint.RoadName),
-          ...textField('direction', t.StartPoint.Direction),
-          ...(t.StartPoint.MilePost != null && { milePost: t.StartPoint.MilePost }),
-        },
+        startPoint: normalizeRoadTimePoint(t.StartPoint),
       }),
       ...(t.EndPoint != null && {
-        endPoint: {
-          ...textField('roadName', t.EndPoint.RoadName),
-          ...textField('direction', t.EndPoint.Direction),
-          ...(t.EndPoint.MilePost != null && { milePost: t.EndPoint.MilePost }),
-        },
+        endPoint: normalizeRoadTimePoint(t.EndPoint),
       }),
     }));
   }
 
-  async getTollRates(ctx: Context): Promise<TollRate[]> {
+  async getTollRates(ctx: Context): Promise<TollRatesResult> {
     ctx.log.info('Fetching toll rates');
-    const rates = await this.fetchJson<RawTollRate[]>(
-      'TollRates/TollRatesREST.svc/GetTollRatesAsJson',
-      ctx,
-    );
-    return rates.map((r) => ({
-      ...textField('tripName', r.TripName),
-      ...textField('stateRoute', r.StateRoute),
-      ...textField('travelDirection', r.TravelDirection),
-      ...(r.StartMilepost != null && { startMilepost: r.StartMilepost }),
-      ...(r.EndMilepost != null && { endMilepost: r.EndMilepost }),
-      ...(r.CurrentToll != null && { tollRateInDollars: r.CurrentToll / 100 }),
-      ...textField('message', r.CurrentMessage),
-      ...textField('startLocationName', r.StartLocationName),
-      ...textField('endLocationName', r.EndLocationName),
-      ...(r.StartLatitude != null && { startLatitude: r.StartLatitude }),
-      ...(r.StartLongitude != null && { startLongitude: r.StartLongitude }),
-      ...(r.EndLatitude != null && { endLatitude: r.EndLatitude }),
-      ...(r.EndLongitude != null && { endLongitude: r.EndLongitude }),
-      ...wcfDateField('timeUpdated', r.TimeUpdated),
-    }));
+    const deadlineAt = callDeadline();
+    const [ratesRead, tripRatesRead] = await Promise.allSettled([
+      this.fetchJson<RawTollRate[]>(
+        'TollRates/TollRatesREST.svc/GetTollRatesAsJson',
+        'array',
+        ctx,
+        deadlineAt,
+      ),
+      this.fetchJson<RawTollTripRateVersion>(
+        'TollRates/TollRatesREST.svc/GetTollTripRatesAsJson',
+        'object',
+        ctx,
+        deadlineAt,
+      ),
+    ]);
+    if (ratesRead.status === 'rejected') throw ratesRead.reason;
+
+    const rawRates = ratesRead.value;
+    this.cacheTollMetadata(rawRates);
+
+    let tripRates: TollTripRatesStatus;
+    const tripByName = new Map<string, RawTollTripRate>();
+    if (tripRatesRead.status === 'fulfilled') {
+      tripRates = { kind: 'read' };
+      for (const trip of tripRatesRead.value.Trips ?? []) {
+        const key = nonBlank(trip.TripName)?.toLowerCase();
+        if (key != null && !tripByName.has(key)) {
+          tripByName.set(key, trip);
+        }
+      }
+    } else {
+      const err: unknown = tripRatesRead.reason;
+      assertDegradableUpstreamError(err, ctx);
+      const detail = upstreamFailureDetail(err, 'WSDOT');
+      ctx.log.warning('Toll trip rates unavailable; returning rates without sign messages', {
+        detail,
+      });
+      tripRates = { kind: 'unavailable', detail };
+    }
+
+    const rates = rawRates.map((r): TollRate => {
+      const tripName = nonBlank(r.TripName);
+      const joinedTrip = tripName != null ? tripByName.get(tripName.toLowerCase()) : undefined;
+      const joinedMessage = nonBlank(joinedTrip?.Message);
+      const message = joinedMessage ?? nonBlank(r.CurrentMessage);
+      const tollRateInDollars = resolveCurrentTollDollars(
+        r.CurrentToll,
+        r.TimeUpdated,
+        tripRates.kind === 'read',
+        joinedMessage,
+      );
+
+      return {
+        ...(tripName != null && { tripName }),
+        ...textField('stateRoute', r.StateRoute),
+        ...textField('travelDirection', r.TravelDirection),
+        ...(r.StartMilepost != null && { startMilepost: r.StartMilepost }),
+        ...(r.EndMilepost != null && { endMilepost: r.EndMilepost }),
+        ...(tollRateInDollars !== undefined && { tollRateInDollars }),
+        ...(message != null && { message }),
+        ...textField('startLocationName', r.StartLocationName),
+        ...textField('endLocationName', r.EndLocationName),
+        ...(r.StartLatitude != null && { startLatitude: r.StartLatitude }),
+        ...(r.StartLongitude != null && { startLongitude: r.StartLongitude }),
+        ...(r.EndLatitude != null && { endLatitude: r.EndLatitude }),
+        ...(r.EndLongitude != null && { endLongitude: r.EndLongitude }),
+        ...wcfDateField('timeUpdated', r.TimeUpdated),
+      };
+    });
+
+    return { rates, tripRates };
+  }
+
+  async getTollRateHistory(
+    fromMs: number,
+    options: { requireMetadata?: boolean },
+    ctx: Context,
+  ): Promise<TollRateHistoryResult> {
+    let windowEndMs = fromMs + TOLL_HISTORY_WINDOW_MS;
+    const fromParam = formatWsdotPacificDateTime(fromMs);
+    let toParam = formatWsdotPacificDateTime(windowEndMs);
+    if (toParam === fromParam) {
+      // During the Pacific DST fall-back hour (01:00–01:59), adding 1 elapsed hour lands on the
+      // same wall-clock timestamp; advance to 2 elapsed hours so WSDOT gets a non-zero window.
+      windowEndMs = fromMs + 2 * TOLL_HISTORY_WINDOW_MS;
+      toParam = formatWsdotPacificDateTime(windowEndMs);
+    }
+    const historyPath = `TollRates/TollRatesREST.svc/GetTripRatesByDateAsJson?fromDate=${encodeURIComponent(fromParam)}&toDate=${encodeURIComponent(toParam)}`;
+
+    const cached = this.readCachedTollMetadata();
+    ctx.log.info('Fetching toll rate history', {
+      fromDate: fromParam,
+      toDate: toParam,
+      metadataCache: cached ? 'hit' : 'miss',
+    });
+
+    const deadlineAt = callDeadline();
+    let versions: RawTollTripRateVersion[];
+    let metadataSnapshot: CachedTollMetadata | undefined = cached;
+    let metadata: TollMetadataStatus = { kind: 'read' };
+
+    if (cached) {
+      versions = await this.fetchJson<RawTollTripRateVersion[]>(
+        historyPath,
+        'array',
+        ctx,
+        deadlineAt,
+      );
+    } else {
+      const [historyRead, metadataRead] = await Promise.allSettled([
+        this.fetchJson<RawTollTripRateVersion[]>(historyPath, 'array', ctx, deadlineAt),
+        this.fetchJson<RawTollRate[]>(
+          'TollRates/TollRatesREST.svc/GetTollRatesAsJson',
+          'array',
+          ctx,
+          deadlineAt,
+        ),
+      ]);
+      if (historyRead.status === 'rejected') throw historyRead.reason;
+      versions = historyRead.value;
+
+      if (metadataRead.status === 'fulfilled') {
+        metadataSnapshot = this.cacheTollMetadata(metadataRead.value);
+      } else {
+        const err: unknown = metadataRead.reason;
+        if (options.requireMetadata) throw err;
+        assertDegradableUpstreamError(err, ctx);
+        const detail = upstreamFailureDetail(err, 'WSDOT');
+        ctx.log.warning(
+          'Toll trip metadata unavailable; returning history rows without route/location labels',
+          { detail },
+        );
+        metadata = { kind: 'unavailable', detail };
+      }
+    }
+
+    const sortable: Array<{ entry: TollRateHistoryEntry; setAtMs: number }> = [];
+    let latestSetAtMs: number | undefined;
+
+    for (const version of versions) {
+      const setAtFields = wcfDateFieldWithLocal('setAt', version.LastUpdated);
+      const setAtMs = setAtFields.setAt != null ? Date.parse(setAtFields.setAt) : Number.NaN;
+      if (!Number.isNaN(setAtMs)) {
+        latestSetAtMs = latestSetAtMs === undefined ? setAtMs : Math.max(latestSetAtMs, setAtMs);
+      }
+      const isMinValue = isWcfMinValue(version.LastUpdated);
+
+      for (const trip of version.Trips ?? []) {
+        const tripName = nonBlank(trip.TripName);
+        const meta =
+          tripName != null ? metadataSnapshot?.byTripName.get(tripName.toLowerCase()) : undefined;
+        const message = nonBlank(trip.Message);
+        const tollRateInDollars = resolveHistoryTollDollars(trip.Toll, isMinValue, message);
+
+        sortable.push({
+          setAtMs: Number.isNaN(setAtMs) ? Number.POSITIVE_INFINITY : setAtMs,
+          entry: {
+            ...(tripName != null && { tripName }),
+            ...(meta?.stateRoute != null && { stateRoute: meta.stateRoute }),
+            ...(meta?.travelDirection != null && { travelDirection: meta.travelDirection }),
+            ...(meta?.startLocationName != null && { startLocationName: meta.startLocationName }),
+            ...(meta?.endLocationName != null && { endLocationName: meta.endLocationName }),
+            ...(tollRateInDollars !== undefined && { tollRateInDollars }),
+            ...(message != null && { message }),
+            ...(version.Version != null && { version: version.Version }),
+            ...setAtFields,
+          },
+        });
+      }
+    }
+
+    sortable.sort((a, b) => {
+      if (a.setAtMs !== b.setAtMs) return a.setAtMs - b.setAtMs;
+      const vA = a.entry.version ?? Number.POSITIVE_INFINITY;
+      const vB = b.entry.version ?? Number.POSITIVE_INFINITY;
+      if (vA !== vB) return vA - vB;
+      return (a.entry.tripName ?? '').localeCompare(b.entry.tripName ?? '');
+    });
+
+    return {
+      entries: sortable.map((item) => item.entry),
+      fromMs,
+      windowEndMs,
+      ...(latestSetAtMs !== undefined && { latestSetAtMs }),
+      upstreamVersionCount: versions.length,
+      metadata,
+      knownRoutes: metadataSnapshot?.knownRoutes ?? [],
+    };
   }
 
   async getBorderCrossings(ctx: Context): Promise<BorderCrossing[]> {
     ctx.log.info('Fetching border crossings');
     const crossings = await this.fetchJson<RawBorderCrossing[]>(
       'BorderCrossings/BorderCrossingsREST.svc/GetBorderCrossingsAsJson',
+      'array',
       ctx,
     );
     return crossings.map((c) => ({
@@ -237,9 +490,12 @@ export class TrafficApiService {
           ...textField('description', c.BorderCrossingLocation.Description),
           ...textField('roadName', c.BorderCrossingLocation.RoadName),
           ...textField('direction', c.BorderCrossingLocation.Direction),
-          ...(c.BorderCrossingLocation.MilePost != null && {
-            milePost: c.BorderCrossingLocation.MilePost,
-          }),
+          // WSDOT currently emits 0 as a placeholder milepost on every border crossing; omit it
+          // so callers do not feed MP 0 into I-5 camera/alert queries (preserve non-zero values).
+          ...(c.BorderCrossingLocation.MilePost != null &&
+            c.BorderCrossingLocation.MilePost !== 0 && {
+              milePost: c.BorderCrossingLocation.MilePost,
+            }),
           ...(c.BorderCrossingLocation.Latitude != null && {
             latitude: c.BorderCrossingLocation.Latitude,
           }),
@@ -254,25 +510,43 @@ export class TrafficApiService {
   async searchCameras(
     params: CameraSearchParams,
     ctx: Context,
-  ): Promise<{ cameras: Camera[]; absentRegion?: string }> {
+  ): Promise<{
+    cameras: Camera[];
+    absentRegion?: string;
+    wrongTypeRoutes?: WrongTypeSuggestion[];
+  }> {
     const result = await this.fetchJson<RawCamera[]>(
       'HighwayCameras/HighwayCamerasREST.svc/GetCamerasAsJson',
+      'array',
       ctx,
     );
-    let cameras = result.map(normalizeCamera);
+    const allCameras = result.map(normalizeCamera);
+    const parsedRoute = params.stateRoute ? parseRouteFilter(params.stateRoute) : undefined;
+    // Check wrong-route-type suggestions against the unfiltered whole feed before region,
+    // milepost, or titleContains filters can hide cameras.
+    const wrongTypeRoutes =
+      parsedRoute && parsedRoute.routes.length > 0
+        ? findWrongTypeRoutes(parsedRoute.routes, allCameras, (c) =>
+            c.roadName != null ? [c.roadName] : [],
+          )
+        : [];
+    const wrongTypeField = wrongTypeRoutes.length > 0 ? { wrongTypeRoutes } : {};
+
+    let cameras = allCameras;
     const region = params.region?.toUpperCase();
     // Check coverage before the other filters can hide cameras in the requested region.
     if (region) {
       cameras = cameras.filter((c) => c.region?.toUpperCase() === region);
-      if (cameras.length === 0) return { cameras, absentRegion: region };
+      if (cameras.length === 0) return { cameras, absentRegion: region, ...wrongTypeField };
     }
 
-    if (params.stateRoute) {
-      // Match on the route designation so natural forms ("I-90", "SR 520") and padded/bare numbers
-      // ("090", "90") all resolve to the same route, "90" can't substring-match a different route
-      // such as "SR 290", and the prefixed camera road names stay distinct: "SR 26" is not US 26.
-      const target = params.stateRoute;
-      cameras = cameras.filter((c) => c.roadName != null && routeMatches(target, c.roadName));
+    if (parsedRoute) {
+      // Match on parsed route designations (multi-route, Unicode dashes, WSDOT suffixes) so
+      // natural forms ("I-90", "SR 520") and padded/bare numbers ("090", "90") resolve cleanly,
+      // "90" never substring-matches "SR 290", and prefixed camera road names stay distinct.
+      cameras = cameras.filter(
+        (c) => c.roadName != null && routeFilterMatchesRoad(parsedRoute, c.roadName),
+      );
     }
     if (params.startMilepost != null || params.endMilepost != null) {
       // WSDOT places a camera twice: the feed's whole-number milePost and the decimal milepost its
@@ -289,11 +563,51 @@ export class TrafficApiService {
       );
     }
 
-    return { cameras };
+    return { cameras, ...wrongTypeField };
   }
 }
 
 // --- Normalization helpers ---
+
+/**
+ * Decide `tollRateInDollars` for `GetTollRatesAsJson` (where `CurrentToll` is in cents):
+ * 1. Absent, negative (`< 0`), or `DateTime.MinValue` `TimeUpdated` (year < 1900; absent
+ *    `TimeUpdated` is NOT MinValue) → omit.
+ * 2. `CurrentToll === 0` with trip-rate read succeeded → keep `0` only if joined `Message` trims
+ *    to `"FREE"` (case-insensitive), else omit.
+ * 3. `CurrentToll === 0` with trip-rate read unavailable → keep `0` (tool emits degraded notice).
+ * 4. Positive `CurrentToll` → `CurrentToll / 100`.
+ */
+function resolveCurrentTollDollars(
+  currentTollCents: number | null | undefined,
+  rawTimeUpdated: string | null | undefined,
+  tripRatesReadSucceeded: boolean,
+  joinedMessage: string | undefined,
+): number | undefined {
+  if (currentTollCents == null || currentTollCents < 0 || isWcfMinValue(rawTimeUpdated)) {
+    return undefined;
+  }
+  if (currentTollCents === 0) {
+    if (!tripRatesReadSucceeded) return 0;
+    return isFreeMessage(joinedMessage) ? 0 : undefined;
+  }
+  return currentTollCents / 100;
+}
+
+/**
+ * Decide `tollRateInDollars` for `GetTripRatesByDateAsJson` (where `Toll` is already in dollars):
+ * omit negative, absent, or MinValue-version tolls, and keep `0` only when `Message` trims to
+ * `"FREE"` (case-insensitive).
+ */
+function resolveHistoryTollDollars(
+  tollDollars: number | null | undefined,
+  isMinValueVersion: boolean,
+  message: string | undefined,
+): number | undefined {
+  if (tollDollars == null || tollDollars < 0 || isMinValueVersion) return undefined;
+  if (tollDollars === 0) return isFreeMessage(message) ? 0 : undefined;
+  return tollDollars;
+}
 
 /**
  * Reports whether a travel-time figure is a measurement. WSDOT emits 0 rather than null for a
@@ -308,6 +622,23 @@ function isMeasuredDuration(
 ): minutes is number {
   if (minutes == null) return false;
   return minutes !== 0 || distanceInMiles == null || distanceInMiles === 0;
+}
+
+/**
+ * Normalizes a travel-time corridor endpoint. WSDOT reports `(0, 0)` placeholder coordinates on
+ * some corridors whose milepost and description are populated (e.g. corridors 59 and 60), so
+ * coordinates are dropped when both are 0 while keeping every other populated field.
+ */
+function normalizeRoadTimePoint(pt: RawRoadTimePoint): RoadTimePoint {
+  const placeholderCoords = pt.Latitude === 0 && pt.Longitude === 0;
+  return {
+    ...textField('description', pt.Description),
+    ...textField('roadName', pt.RoadName),
+    ...textField('direction', pt.Direction),
+    ...(pt.MilePost != null && { milePost: pt.MilePost }),
+    ...(!placeholderCoords && pt.Latitude != null && { latitude: pt.Latitude }),
+    ...(!placeholderCoords && pt.Longitude != null && { longitude: pt.Longitude }),
+  };
 }
 
 /**

@@ -15,10 +15,22 @@ vi.mock('@/config/server-config.js', () => ({
 }));
 
 vi.mock('@cyanheads/mcp-ts-core/utils', () => ({
-  withRetry: (fn: () => Promise<unknown>) => fn(),
+  withRetry: (
+    fn: (attempt: { signal: AbortSignal; remainingMs: number }) => Promise<unknown>,
+    options?: { signal?: AbortSignal; deadlineMs?: number },
+  ) =>
+    fn({
+      signal: options?.signal ?? new AbortController().signal,
+      remainingMs: options?.deadlineMs ?? Number.POSITIVE_INFINITY,
+    }),
 }));
 
-import { FerryApiService } from '@/services/ferry/ferry-service.js';
+import {
+  FerryApiService,
+  MAX_VESSEL_HISTORY_DAYS,
+  VESSEL_HISTORY_TERMINAL_NAMES,
+} from '@/services/ferry/ferry-service.js';
+import type { RawVesselHistoryEntry } from '@/services/ferry/types.js';
 import { nth } from '../helpers/assertions.js';
 import {
   DISABILITY_LINE,
@@ -28,6 +40,7 @@ import {
   fareLineItems,
   TERMINAL_COMBOS,
 } from '../helpers/wsf-fares.js';
+import { ferryFixture } from '../helpers/wsf-ferry.js';
 import {
   DATE_ROLLED_REJECTION,
   PAIR_REJECTION_1111,
@@ -232,11 +245,17 @@ describe('FerryApiService.getTerminals', () => {
     expect(terminals).toHaveLength(0);
   });
 
-  it('returns empty array when API returns null', async () => {
+  it('rejects null as non-retryable api_unavailable instead of returning []', async () => {
     mockFetch.mockResolvedValue(makeResponse(null));
     const ctx = createMockContext();
-    const terminals = await svc.getTerminals(ctx);
-    expect(terminals).toHaveLength(0);
+    const err = await svc.getTerminals(ctx).catch((e) => e);
+    expect(err).toBeInstanceOf(McpError);
+    expect((err as McpError).code).toBe(JsonRpcErrorCode.ServiceUnavailable);
+    expect((err as McpError).data).toMatchObject({
+      reason: 'api_unavailable',
+      retryable: false,
+      status: 200,
+    });
   });
 });
 
@@ -255,9 +274,18 @@ describe('FerryApiService.getRoutes', () => {
   afterEach(() => vi.clearAllMocks());
 
   it('maps all raw route fields to domain fields', async () => {
-    const raw = [{ RouteID: 1, RouteAbbrev: 'SEA-BI', Description: 'Seattle/Bainbridge Island' }];
+    const raw = [
+      {
+        RouteID: 1,
+        RouteAbbrev: 'SEA-BI',
+        Description: 'Seattle/Bainbridge Island',
+        CrossingTime: '35',
+        ReservationFlag: true,
+        PassengerOnlyFlag: true,
+      },
+    ];
     stubByPath([
-      ['/routes/', makeResponse(raw)],
+      ['/routedetails/', makeResponse(raw)],
       ['/cacheflushdate', flushResponse()],
       ['/terminalsandmatesbyroute/', makeResponse([])],
     ]);
@@ -268,12 +296,25 @@ describe('FerryApiService.getRoutes', () => {
     expect(nth(routes).routeId).toBe(1);
     expect(nth(routes).routeAbbrev).toBe('SEA-BI');
     expect(nth(routes).description).toBe('Seattle/Bainbridge Island');
+    expect(nth(routes).crossingTimeInMinutes).toBe(35);
+    expect(nth(routes).takesReservations).toBe(true);
+    // PassengerOnlyFlag is intentionally omitted (WSF marks vehicle Route 8 true).
+    expect('passengerOnly' in nth(routes)).toBe(false);
+    expect('passengerOnlyFlag' in nth(routes)).toBe(false);
   });
 
   it('omits optional fields when raw values are null', async () => {
-    const raw = [{ RouteID: null, RouteAbbrev: null, Description: null }];
+    const raw = [
+      {
+        RouteID: null,
+        RouteAbbrev: null,
+        Description: null,
+        CrossingTime: null,
+        ReservationFlag: null,
+      },
+    ];
     stubByPath([
-      ['/routes/', makeResponse(raw)],
+      ['/routedetails/', makeResponse(raw)],
       ['/cacheflushdate', flushResponse()],
     ]);
     const ctx = createMockContext();
@@ -281,17 +322,80 @@ describe('FerryApiService.getRoutes', () => {
     expect('routeId' in nth(routes)).toBe(false);
     expect('routeAbbrev' in nth(routes)).toBe(false);
     expect('description' in nth(routes)).toBe(false);
+    expect('crossingTimeInMinutes' in nth(routes)).toBe(false);
+    expect('takesReservations' in nth(routes)).toBe(false);
   });
 
-  it('includes the trip date in the request URL', async () => {
+  it('strictly parses CrossingTime and omits blank or non-numeric strings instead of emitting NaN', async () => {
+    const raw = [
+      { RouteID: 1, CrossingTime: ' 35 ' },
+      { RouteID: 2, CrossingTime: '' },
+      { RouteID: 3, CrossingTime: '   ' },
+      { RouteID: 4, CrossingTime: '35 min' },
+      { RouteID: 5, CrossingTime: '35.5' },
+      { RouteID: 6, CrossingTime: '-10' },
+      { RouteID: 7, CrossingTime: 'N/A' },
+    ];
     stubByPath([
-      ['/routes/', makeResponse([])],
+      ['/routedetails/', makeResponse(raw)],
+      ['/cacheflushdate', flushResponse()],
+      ['/terminalsandmatesbyroute/', makeResponse([])],
+    ]);
+    const routes = await svc.getRoutes('2026-05-23', createMockContext());
+    expect(routes.map((r) => r.crossingTimeInMinutes)).toEqual([
+      35,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    for (const r of routes.slice(1)) {
+      expect('crossingTimeInMinutes' in r).toBe(false);
+    }
+  });
+
+  it('normalizes all 10 live routedetails entries — crossing times, reservations, and no PassengerOnlyFlag', async () => {
+    const raw = ferryFixture<unknown[]>('routedetails-2026-12-25');
+    stubByPath([
+      ['/routedetails/', makeResponse(raw)],
+      ['/cacheflushdate', flushResponse()],
+      ['/terminalsandmatesbyroute/', makeResponse([])],
+    ]);
+    const routes = await svc.getRoutes('2026-12-25', createMockContext());
+    expect(routes).toHaveLength(10);
+    const byId = new Map(routes.map((r) => [r.routeId, r]));
+    // Route 9 (San Juans): null CrossingTime omitted, takesReservations true.
+    expect(byId.get(9)).toMatchObject({ routeAbbrev: 'ana-sj', takesReservations: true });
+    expect('crossingTimeInMinutes' in (byId.get(9) ?? {})).toBe(false);
+    // Route 8 (Port Townsend / Coupeville): CrossingTime "35", takesReservations true, PassengerOnlyFlag dropped.
+    expect(byId.get(8)).toMatchObject({
+      routeAbbrev: 'pt-key',
+      crossingTimeInMinutes: 35,
+      takesReservations: true,
+    });
+    expect('passengerOnly' in (byId.get(8) ?? {})).toBe(false);
+    // Route 5 (Seattle / Bainbridge): CrossingTime "35", takesReservations false.
+    expect(byId.get(5)).toMatchObject({
+      routeAbbrev: 'sea-bi',
+      crossingTimeInMinutes: 35,
+      takesReservations: false,
+    });
+    // Route 3 (Bremerton): 60 min; Route 15 (Southworth/Vashon): 10 min.
+    expect(byId.get(3)?.crossingTimeInMinutes).toBe(60);
+    expect(byId.get(15)?.crossingTimeInMinutes).toBe(10);
+  });
+
+  it('includes the trip date in the routedetails request URL', async () => {
+    stubByPath([
+      ['/routedetails/', makeResponse([])],
       ['/cacheflushdate', flushResponse()],
     ]);
     const ctx = createMockContext();
     await svc.getRoutes('2026-05-23', ctx);
     const url: string = nth(mockFetch.mock.calls)[0] as string;
-    expect(url).toContain('/Schedule/rest/routes/2026-05-23?');
+    expect(url).toContain('/Schedule/rest/routedetails/2026-05-23?');
   });
 });
 
@@ -345,7 +449,7 @@ describe('FerryApiService.getRoutes — terminal pairs', () => {
     const lookups: number[] = [];
     mockFetch.mockImplementation((url) => {
       const path = String(url).split('?')[0] ?? '';
-      if (path.includes('/Schedule/rest/routes/')) {
+      if (path.includes('/Schedule/rest/routedetails/')) {
         return Promise.resolve(makeResponse(options.routes ?? ROUTES));
       }
       if (path.endsWith('/Schedule/rest/cacheflushdate')) {
@@ -415,15 +519,21 @@ describe('FerryApiService.getRoutes — terminal pairs', () => {
     ]);
   });
 
-  it('gives a route whose pair lookup returns null an empty list, not a failure', async () => {
+  it('rejects a pair lookup returning null as non-retryable api_unavailable', async () => {
     mockFetch.mockImplementation((url) => {
       const path = String(url).split('?')[0] ?? '';
-      if (path.includes('/routes/')) return Promise.resolve(makeResponse([ROUTES[0]]));
+      if (path.includes('/routedetails/')) return Promise.resolve(makeResponse([ROUTES[0]]));
       if (path.endsWith('/cacheflushdate')) return Promise.resolve(flushResponse());
       return Promise.resolve(makeResponse(null));
     });
-    const routes = await svc.getRoutes('2026-09-25', createMockContext());
-    expect(nth(routes).terminalPairs).toEqual([]);
+    const err = await svc.getRoutes('2026-09-25', createMockContext()).catch((e) => e);
+    expect(err).toBeInstanceOf(McpError);
+    expect((err as McpError).code).toBe(JsonRpcErrorCode.ServiceUnavailable);
+    expect((err as McpError).data).toMatchObject({
+      reason: 'api_unavailable',
+      retryable: false,
+      status: 200,
+    });
   });
 
   it('carries no terminalPairs for a route with no ID, and looks nothing up for it', async () => {
@@ -450,8 +560,40 @@ describe('FerryApiService.getRoutes — terminal pairs', () => {
     expect(lookups).toHaveLength(3);
     const paths = mockFetch.mock.calls.map(([url]) => String(url).split('?')[0]);
     expect(paths).toEqual([
-      'https://www.wsdot.wa.gov/Ferries/API/Schedule/rest/routes/2026-09-25',
+      'https://www.wsdot.wa.gov/Ferries/API/Schedule/rest/routedetails/2026-09-25',
       'https://www.wsdot.wa.gov/Ferries/API/Schedule/rest/cacheflushdate',
+    ]);
+  });
+
+  it('isolates pairCache from caller mutations to terminalPairs and pair objects', async () => {
+    const lookups = stubFerry();
+    const first = await svc.getRoutes('2026-09-25', createMockContext());
+    expect(lookups).toHaveLength(3);
+
+    const firstPairs = nth(first).terminalPairs ?? [];
+    expect(firstPairs).toHaveLength(2);
+    nth(firstPairs).departingTerminalName = 'Mutated Terminal';
+    firstPairs.push({
+      departingTerminalId: 99,
+      departingTerminalName: 'Injected',
+      arrivingTerminalId: 100,
+    });
+
+    const second = await svc.getRoutes('2026-09-25', createMockContext());
+    expect(lookups).toHaveLength(3);
+    expect(nth(second).terminalPairs).toEqual([
+      {
+        departingTerminalId: 3,
+        departingTerminalName: 'Bainbridge Island',
+        arrivingTerminalId: 7,
+        arrivingTerminalName: 'Seattle',
+      },
+      {
+        departingTerminalId: 7,
+        departingTerminalName: 'Seattle',
+        arrivingTerminalId: 3,
+        arrivingTerminalName: 'Bainbridge Island',
+      },
     ]);
   });
 
@@ -483,7 +625,7 @@ describe('FerryApiService.getRoutes — terminal pairs', () => {
   it('fails the whole call when one pair lookup fails — no partial route list', async () => {
     mockFetch.mockImplementation((url) => {
       const path = String(url).split('?')[0] ?? '';
-      if (path.includes('/routes/')) return Promise.resolve(makeResponse(ROUTES));
+      if (path.includes('/routedetails/')) return Promise.resolve(makeResponse(ROUTES));
       if (path.endsWith('/cacheflushdate')) return Promise.resolve(flushResponse());
       if (path.endsWith('/9')) {
         return Promise.resolve(makeResponse('Service Unavailable', 503, 'text/plain'));
@@ -504,7 +646,7 @@ describe('FerryApiService.getRoutes — terminal pairs', () => {
   it('classifies an access-code rejection on a pair lookup as invalid_access_code', async () => {
     mockFetch.mockImplementation((url) => {
       const path = String(url).split('?')[0] ?? '';
-      if (path.includes('/routes/')) return Promise.resolve(makeResponse(ROUTES));
+      if (path.includes('/routedetails/')) return Promise.resolve(makeResponse(ROUTES));
       if (path.endsWith('/cacheflushdate')) return Promise.resolve(flushResponse());
       return Promise.resolve(makeResponse(UNREGISTERED_CODE_BODY, 400));
     });
@@ -525,7 +667,7 @@ describe('FerryApiService.getRoutes — terminal pairs', () => {
     let holdNext = true;
     mockFetch.mockImplementation(async (url) => {
       const path = String(url).split('?')[0] ?? '';
-      if (path.includes('/routes/')) return makeResponse([ROUTES[0]]);
+      if (path.includes('/routedetails/')) return makeResponse([ROUTES[0]]);
       if (path.endsWith('/cacheflushdate')) return flushResponse(stamp);
       // The first lookup answers with the pre-flush pairs, but only once the test releases it.
       const body = pairs;
@@ -575,7 +717,7 @@ describe('FerryApiService.getRoutes — terminal pairs', () => {
     const many = Array.from({ length: 7 }, (_, i) => ({ RouteID: i + 1, Description: `R${i}` }));
     mockFetch.mockImplementation(async (url) => {
       const path = String(url).split('?')[0] ?? '';
-      if (path.includes('/routes/')) return makeResponse(many);
+      if (path.includes('/routedetails/')) return makeResponse(many);
       if (path.endsWith('/cacheflushdate')) return flushResponse();
       const routeId = Number(path.split('/').at(-1));
       lookups.push(routeId);
@@ -605,7 +747,7 @@ describe('FerryApiService.getRoutes — terminal pairs', () => {
     let peak = 0;
     mockFetch.mockImplementation(async (url) => {
       const path = String(url).split('?')[0] ?? '';
-      if (path.includes('/routes/')) return makeResponse(many);
+      if (path.includes('/routedetails/')) return makeResponse(many);
       if (path.endsWith('/cacheflushdate')) return flushResponse();
       inFlight++;
       peak = Math.max(peak, inFlight);
@@ -1465,6 +1607,20 @@ describe('FerryApiService.getAlerts', () => {
     expect(nth(alerts).impactedRouteIds).toEqual([]);
   });
 
+  it('deduplicates AffectedRouteIDs while preserving first-seen order', async () => {
+    // Live Alert #121627 repeats route 272 twice in AffectedRouteIDs.
+    const raw = [
+      {
+        BulletinID: 121627,
+        AllRoutesFlag: true,
+        AffectedRouteIDs: [10, 272, 9, 20, 272, 5],
+      },
+    ];
+    mockFetch.mockResolvedValue(makeResponse(raw));
+    const alerts = await svc.getAlerts(createMockContext());
+    expect(nth(alerts).impactedRouteIds).toEqual([10, 272, 9, 20, 5]);
+  });
+
   it('maps the title, type, and all-routes flag alongside the summary', async () => {
     const raw = [
       {
@@ -1590,11 +1746,17 @@ describe('FerryApiService.getAlerts', () => {
     expect(alerts).toHaveLength(0);
   });
 
-  it('returns empty array when API returns null', async () => {
+  it('rejects null as non-retryable api_unavailable instead of returning []', async () => {
     mockFetch.mockResolvedValue(makeResponse(null));
     const ctx = createMockContext();
-    const alerts = await svc.getAlerts(ctx);
-    expect(alerts).toHaveLength(0);
+    const err = await svc.getAlerts(ctx).catch((e) => e);
+    expect(err).toBeInstanceOf(McpError);
+    expect((err as McpError).code).toBe(JsonRpcErrorCode.ServiceUnavailable);
+    expect((err as McpError).data).toMatchObject({
+      reason: 'api_unavailable',
+      retryable: false,
+      status: 200,
+    });
   });
 });
 
@@ -1702,7 +1864,7 @@ describe('FerryApiService — blank and padded upstream strings', () => {
 
     it('routes, terminal pairs included', async () => {
       stubByPath([
-        ['/routes/', makeResponse(feeds.routes)],
+        ['/routedetails/', makeResponse(feeds.routes)],
         ['/cacheflushdate', flushResponse()],
         ['/terminalsandmatesbyroute/', makeResponse(feeds.pairs)],
       ]);
@@ -1995,7 +2157,7 @@ describe('FerryApiService — trip dates WSF has no schedule for', () => {
         reason: 'invalid_date',
         retryable: false,
         status: 400,
-        url: `https://www.wsdot.wa.gov/Ferries/API/Schedule/rest/routes/${iso}`,
+        url: `https://www.wsdot.wa.gov/Ferries/API/Schedule/rest/routedetails/${iso}`,
       });
       // The hint is the routes tool's declared one, filled in on the wire (ferry-wire.test.ts).
       expect(err.data).not.toHaveProperty('recovery');
@@ -2043,12 +2205,22 @@ describe('FerryApiService — trip dates WSF has no schedule for', () => {
   it.each([
     [[{ RouteID: 5 }], true],
     [[], false],
-    [null, false],
   ])('hasRoutes reads routes/{TripDate} (%j → %s)', async (routes, expected) => {
     mockFetch.mockResolvedValue(makeResponse(routes));
     expect(await svc.hasRoutes('2027-01-15', createMockContext())).toBe(expected);
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(String(nth(mockFetch.mock.calls)[0])).toContain('/Schedule/rest/routes/2027-01-15?');
+  });
+
+  it('hasRoutes rejects null as non-retryable api_unavailable', async () => {
+    mockFetch.mockResolvedValue(makeResponse(null));
+    const err = await svc.hasRoutes('2027-01-15', createMockContext()).catch((e) => e);
+    expect(err).toBeInstanceOf(McpError);
+    expect((err as McpError).data).toMatchObject({
+      reason: 'api_unavailable',
+      retryable: false,
+      status: 200,
+    });
   });
 });
 
@@ -2087,6 +2259,8 @@ describe('FerryApiService.getSchedule — the effective remainingOnly', () => {
 describe('FerryApiService.getSchedule — the previous service day after midnight', () => {
   const TODAY = '/Schedule/rest/scheduletoday/7/3/true';
   const PREVIOUS = '/Schedule/rest/schedule/2026-11-11/7/3';
+  const FLUSH = '/Schedule/rest/cacheflushdate';
+  const TIMEADJ = '/Schedule/rest/timeadj';
   /** 2026-11-12 00:53 PST: 11/11's 01:35 sailing (09:35Z) has not departed yet. */
   const AT_0053 = new Date('2026-11-12T08:53:00Z');
   let svc: FerryApiService;
@@ -2107,10 +2281,12 @@ describe('FerryApiService.getSchedule — the previous service day after midnigh
     );
 
   /** `scheduletoday` serving the 11/12 capture, and the previous day's read answered `previous`. */
-  const stubToday = (previous: ReturnType<typeof makeResponse>) =>
+  const stubToday = (previous: ReturnType<typeof makeResponse>, timeadj: unknown[] = []) =>
     stubByPath([
       [TODAY, makeResponse(scheduleCapture('scheduletoday-2026-11-12-7-3-true'))],
       [PREVIOUS, previous],
+      [FLUSH, flushResponse()],
+      [TIMEADJ, makeResponse(timeadj)],
     ]);
 
   /** Today's 23 departures as [UTC instant, serviceDate], read straight off the capture. */
@@ -2126,9 +2302,15 @@ describe('FerryApiService.getSchedule — the previous service day after midnigh
   it('leads at 00:53 with the 01:35 sailing under the previous serviceDate, then today’s under today’s', async () => {
     stubToday(makeResponse(scheduleCapture('schedule-2026-11-11-7-3')));
     const schedule = await svc.getSchedule(7, 3, '2026-11-12', true, createMockContext());
-    expect(requested()).toEqual([TODAY, PREVIOUS]);
-    expect(schedule).toMatchObject({ tripDate: '2026-11-12', remainingOnly: true });
+    expect(requested()).toEqual([TODAY, PREVIOUS, FLUSH, TIMEADJ]);
+    expect(schedule).toMatchObject({
+      tripDate: '2026-11-12',
+      remainingOnly: true,
+      routeIds: [5],
+      cancelledSailings: [],
+    });
     expect(schedule).not.toHaveProperty('previousServiceDayUnread');
+    expect(schedule).not.toHaveProperty('cancellationsUnread');
     expect(schedule.sailings).toHaveLength(24);
     expect(schedule.sailings[0]).toEqual({
       departureTime: '2026-11-12T09:35:00.000Z',
@@ -2154,15 +2336,15 @@ describe('FerryApiService.getSchedule — the previous service day after midnigh
     vi.setSystemTime(new Date('2026-11-12T10:30:00Z')); // 02:30 PST
     stubToday(makeResponse(scheduleCapture('schedule-2026-11-11-7-3')));
     const schedule = await svc.getSchedule(7, 3, '2026-11-12', true, createMockContext());
-    expect(requested()).toEqual([TODAY, PREVIOUS]);
+    expect(requested()).toEqual([TODAY, PREVIOUS, FLUSH, TIMEADJ]);
     expect(TODAYS_LIST).toHaveLength(23);
     expect(listed(schedule)).toEqual(TODAYS_LIST);
   });
 
   it.each([
-    ['02:59:59.999', '2026-11-12T10:59:59.999Z', [TODAY, PREVIOUS]],
-    ['03:00:00.000', '2026-11-12T11:00:00.000Z', [TODAY]],
-    ['noon', '2026-11-12T20:00:00.000Z', [TODAY]],
+    ['02:59:59.999', '2026-11-12T10:59:59.999Z', [TODAY, PREVIOUS, FLUSH, TIMEADJ]],
+    ['03:00:00.000', '2026-11-12T11:00:00.000Z', [TODAY, FLUSH, TIMEADJ]],
+    ['noon', '2026-11-12T20:00:00.000Z', [TODAY, FLUSH, TIMEADJ]],
   ])('at %s PST asks for the previous day only before 03:00', async (_label, at, paths) => {
     vi.setSystemTime(new Date(at));
     stubToday(makeResponse(scheduleCapture('schedule-2026-11-11-7-3')));
@@ -2179,6 +2361,8 @@ describe('FerryApiService.getSchedule — the previous service day after midnigh
           '/Schedule/rest/schedule/2026-11-14/7/3',
           makeResponse(scheduleCapture('schedule-2026-11-14-7-3')),
         ],
+        [FLUSH, flushResponse()],
+        [TIMEADJ, makeResponse([])],
       ]);
     vi.setSystemTime(new Date('2026-11-15T10:05:00Z')); // 02:05 PST
     stubWeekend();
@@ -2207,6 +2391,8 @@ describe('FerryApiService.getSchedule — the previous service day after midnigh
         makeResponse(scheduleCapture('scheduletoday-2026-11-12-7-3-true')),
       ],
       [PREVIOUS, makeResponse(scheduleCapture('schedule-2026-11-11-7-3'))],
+      [FLUSH, flushResponse()],
+      [TIMEADJ, makeResponse([])],
     ]);
     const whole = await svc.getSchedule(7, 3, '2026-11-12', false, createMockContext());
     expect(whole.sailings.every((s) => s.serviceDate === '2026-11-12')).toBe(true);
@@ -2215,7 +2401,14 @@ describe('FerryApiService.getSchedule — the previous service day after midnigh
     expect(yesterday.remainingOnly).toBe(false);
     expect(yesterday.sailings).toHaveLength(23);
     expect(yesterday.sailings.every((s) => s.serviceDate === '2026-11-11')).toBe(true);
-    expect(requested()).toEqual(['/Schedule/rest/scheduletoday/7/3/false', PREVIOUS]);
+    // Second call reuses cached timeadj under the unchanged flush stamp.
+    expect(requested()).toEqual([
+      '/Schedule/rest/scheduletoday/7/3/false',
+      FLUSH,
+      TIMEADJ,
+      PREVIOUS,
+      FLUSH,
+    ]);
   });
 
   describe('annotations, whose list WSF varies by service day', () => {
@@ -2242,6 +2435,8 @@ describe('FerryApiService.getSchedule — the previous service day after midnigh
       stubByPath([
         ['/Schedule/rest/scheduletoday/22/20/true', makeResponse(saturday)],
         ['/Schedule/rest/schedule/2026-11-13/22/20', makeResponse(friday)],
+        [FLUSH, flushResponse()],
+        [TIMEADJ, makeResponse([])],
       ]);
     }
 
@@ -2324,17 +2519,11 @@ describe('FerryApiService.getSchedule — the previous service day after midnigh
         makeResponse('Too Many Requests', 429, 'text/plain'),
         'WSF answered HTTP 429',
       ],
-      ['an HTTP 401', makeResponse('Unauthorized', 401, 'text/plain'), 'WSF answered HTTP 401'],
       ['a 5xx', makeResponse('Service Unavailable', 503, 'text/plain'), 'WSF answered HTTP 503'],
       [
         'a 5xx outage page',
         makeResponse('<html>Down</html>', 502, 'text/html'),
         'WSF answered HTTP 502',
-      ],
-      [
-        'a bot-check page served as HTTP 200',
-        makeResponse('<!DOCTYPE html><html>Check</html>', 200, 'text/html'),
-        'the request failed',
       ],
       [
         'an HTTP 200 body that is not JSON',
@@ -2347,6 +2536,43 @@ describe('FerryApiService.getSchedule — the previous service day after midnigh
       expect(listed(schedule)).toEqual(TODAYS_LIST);
       if (detail === undefined) expect(schedule).not.toHaveProperty('previousServiceDayUnread');
       else expect(schedule.previousServiceDayUnread).toEqual({ serviceDate: '2026-11-11', detail });
+    });
+
+    it.each([
+      ['HTTP 401', makeResponse('Unauthorized', 401, 'text/plain')],
+      ['unregistered access code (HTTP 400)', makeResponse(UNREGISTERED_CODE_BODY, 400)],
+      [
+        'an HTML auth page served as HTTP 200',
+        makeResponse('<!DOCTYPE html><html>Check</html>', 200, 'text/html'),
+      ],
+    ])(
+      'rethrows invalid_access_code when the previous day’s read returns %s',
+      async (_label, response) => {
+        stubToday(response);
+        const err = (await svc
+          .getSchedule(7, 3, '2026-11-12', true, createMockContext())
+          .catch((e) => e)) as McpError;
+        expect(err).toBeInstanceOf(McpError);
+        expect(err.code).toBe(JsonRpcErrorCode.ConfigurationError);
+        expect(err.data).toMatchObject({ reason: 'invalid_access_code' });
+      },
+    );
+
+    it('rethrows a non-McpError programmer defect (TypeError) on the previous day’s read', async () => {
+      const brokenResponse = {
+        ok: true,
+        status: 200,
+        headers: {
+          get: () => {
+            throw new TypeError('unexpected headers defect');
+          },
+        },
+        text: () => Promise.resolve('{}'),
+      };
+      stubToday(brokenResponse as unknown as ReturnType<typeof makeResponse>);
+      await expect(
+        svc.getSchedule(7, 3, '2026-11-12', true, createMockContext()),
+      ).rejects.toBeInstanceOf(TypeError);
     });
 
     it.each([
@@ -2415,8 +2641,8 @@ describe('FerryApiService.getSchedule — the previous service day after midnigh
     afterEach(() => timeoutSpy.mockRestore());
 
     it.each([
-      ['before 03:00, both reads', AT_0053, 2],
-      ['from 03:00, the one read', new Date('2026-11-12T11:00:00Z'), 1],
+      ['before 03:00, schedule + previous + flush + timeadj', AT_0053, 4],
+      ['from 03:00, schedule + flush + timeadj', new Date('2026-11-12T11:00:00Z'), 3],
     ])(
       'bounds each read’s timeout by what is left of the budget — %s',
       async (_label, at, reads) => {
@@ -2426,6 +2652,559 @@ describe('FerryApiService.getSchedule — the previous service day after midnigh
         expect(timeoutSpy.mock.calls).toEqual(Array(reads).fill([7_500]));
       },
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// getSchedule — cancelled sailings from Schedule/rest/timeadj (#76) & routeIds (#84)
+// ---------------------------------------------------------------------------
+
+describe('FerryApiService.getSchedule — cancelled sailings and routeIds', () => {
+  let svc: FerryApiService;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-25T20:00:00Z')); // 12:00 PST on 2026-12-25
+    svc = new FerryApiService({} as never, {} as never);
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  /** Construct a 1900-01-01 -08:00 WCF TimeToAdj string for Pacific `(hour, minute)`. */
+  const wcfTime = (hour: number, minute: number) => {
+    const ms = Date.UTC(1900, 0, 1, hour + 8, minute, 0);
+    return `/Date(${ms}-0800)/`;
+  };
+
+  /** Construct a Pacific midnight WCF date string for `YYYY-MM-DD` (offset -08:00 or -07:00). */
+  const wcfDate = (isoDate: string, offset: '-08:00' | '-07:00' = '-08:00') =>
+    `/Date(${Date.parse(`${isoDate}T00:00:00${offset}`)}${offset.replaceAll(':', '')})/`;
+
+  it('matches live Point Defiance → Tahlequah 9 cancelled sailings and returns routeIds: [1]', async () => {
+    const sched = ferryFixture('scheduletoday-2026-12-25-16-21');
+    const timeadj = ferryFixture('timeadj-2026-12-25');
+    stubByPath([
+      ['/Schedule/rest/scheduletoday/16/21/false', makeResponse(sched)],
+      ['/Schedule/rest/cacheflushdate', flushResponse()],
+      ['/Schedule/rest/timeadj', makeResponse(timeadj)],
+    ]);
+    const result = await svc.getSchedule(16, 21, '2026-12-25', false, createMockContext());
+    expect(result.routeIds).toEqual([1]);
+    expect(result.sailings).toHaveLength(11);
+    expect(result.cancelledSailings).toHaveLength(9);
+    expect(result.cancelledSailings?.[0]).toEqual({
+      departureTime: '2026-12-25T13:05:00.000Z',
+      departureTimeLocal: '2026-12-25T05:05:00.000-08:00',
+      serviceDate: '2026-12-25',
+      vesselName: 'Chetzemoka',
+      vesselId: 65,
+      tidal: false,
+    });
+    expect(result.cancelledSailings?.map((c) => c.departureTimeLocal.slice(11, 16))).toEqual([
+      '05:05',
+      '05:55',
+      '06:45',
+      '07:35',
+      '08:25',
+      '09:15',
+      '10:05',
+      '10:55',
+      '11:45',
+    ]);
+  });
+
+  it('applies the > now cutoff to cancelledSailings when remainingOnly is true for today', async () => {
+    const sched = ferryFixture('scheduletoday-2026-12-25-16-21');
+    const timeadj = ferryFixture('timeadj-2026-12-25');
+    stubByPath([
+      ['/Schedule/rest/scheduletoday/16/21/true', makeResponse(sched)],
+      ['/Schedule/rest/cacheflushdate', flushResponse()],
+      ['/Schedule/rest/timeadj', makeResponse(timeadj)],
+    ]);
+    // At 12:00 PST, all 9 cancelled sailings (05:05–11:45) are in the past.
+    const noon = await svc.getSchedule(16, 21, '2026-12-25', true, createMockContext());
+    expect(noon.cancelledSailings).toEqual([]);
+
+    // At 10:05:00 PST, only strictly > now (10:55 and 11:45) remain.
+    vi.setSystemTime(new Date('2026-12-25T18:05:00Z'));
+    const midMorning = await svc.getSchedule(16, 21, '2026-12-25', true, createMockContext());
+    expect(midMorning.cancelledSailings?.map((c) => c.departureTimeLocal.slice(11, 16))).toEqual([
+      '10:55',
+      '11:45',
+    ]);
+  });
+
+  it('skips re-added sailings and isolates Triangle Route pairs via AllRoutes on live 20→22 capture', async () => {
+    const sched = ferryFixture('schedule-2026-12-29-20-22');
+    const timeadj = ferryFixture('timeadj-2026-12-25');
+    stubByPath([
+      ['/Schedule/rest/schedule/2026-12-29/20/22', makeResponse(sched)],
+      ['/Schedule/rest/cacheflushdate', flushResponse()],
+      ['/Schedule/rest/timeadj', makeResponse(timeadj)],
+    ]);
+    const result = await svc.getSchedule(20, 22, '2026-12-29', false, createMockContext());
+    expect(result.routeIds).toEqual([15]);
+    // Both 23:20 and 00:35 appear in sailings (re-added runs), and Route 13/14 rows do not leak.
+    expect(result.cancelledSailings).toEqual([]);
+  });
+
+  it('enforces Route 9 JourneyID + later AdjType=2 arrival check (any DepArrIndicator) on live capture', async () => {
+    const sched = ferryFixture('schedule-2027-01-18-1-15');
+    const timeadj = ferryFixture('timeadj-2026-12-25');
+    const route9Empty = { AllRoutes: [9], TerminalCombos: [{ Times: [] }] };
+    stubByPath([
+      ['/Schedule/rest/schedule/2027-01-18/1/15', makeResponse(sched)],
+      ['/Schedule/rest/schedule/2027-01-18/', makeResponse(route9Empty)],
+      ['/Schedule/rest/cacheflushdate', flushResponse()],
+      ['/Schedule/rest/timeadj', makeResponse(timeadj)],
+    ]);
+    // 1 → 15 (Orcas): J=178747 only stops at 1 → 13 (DepArr=1) → 10 (DepArr=2).
+    const toOrcas = await svc.getSchedule(1, 15, '2027-01-18', false, createMockContext());
+    expect(toOrcas.routeIds).toEqual([9]);
+    expect(toOrcas.cancelledSailings).toEqual([]);
+
+    // 1 → 13 (Lopez, intermediate DepArrIndicator === 1) matches 13:35!
+    const toLopez = await svc.getSchedule(1, 13, '2027-01-18', false, createMockContext());
+    expect(toLopez.cancelledSailings?.map((c) => c.departureTimeLocal)).toEqual([
+      '2027-01-18T13:35:00.000-08:00',
+    ]);
+
+    // 1 → 10 (Friday Harbor, DepArrIndicator === 2) matches 13:35!
+    const toFh = await svc.getSchedule(1, 10, '2027-01-18', false, createMockContext());
+    expect(toFh.cancelledSailings?.map((c) => c.departureTimeLocal)).toEqual([
+      '2027-01-18T13:35:00.000-08:00',
+    ]);
+
+    // 13 → 10 (Lopez → Friday Harbor) matches 14:25!
+    const lopezToFh = await svc.getSchedule(13, 10, '2027-01-18', false, createMockContext());
+    expect(lopezToFh.cancelledSailings?.map((c) => c.departureTimeLocal)).toEqual([
+      '2027-01-18T14:25:00.000-08:00',
+    ]);
+
+    // 13 → 1 (reverse direction — T=1 at 13:35 is earlier than T=13 at 14:25) returns [].
+    const lopezToAna = await svc.getSchedule(13, 1, '2027-01-18', false, createMockContext());
+    expect(lopezToAna.cancelledSailings).toEqual([]);
+  });
+
+  it('orders Route 9 overnight stops (HH < 3) last in service-day order', async () => {
+    const timeadj = [
+      {
+        RouteID: 9,
+        JourneyID: 99001,
+        TerminalID: 1,
+        AdjType: 2,
+        DepArrIndicator: 1,
+        AdjDateFrom: wcfDate('2027-01-20'),
+        AdjDateThru: wcfDate('2027-01-20'),
+        TimeToAdj: wcfTime(23, 45),
+        VesselID: 10,
+        VesselName: 'Samish',
+        TidalAdj: false,
+      },
+      {
+        RouteID: 9,
+        JourneyID: 99001,
+        TerminalID: 10,
+        AdjType: 2,
+        DepArrIndicator: 2,
+        AdjDateFrom: wcfDate('2027-01-20'),
+        AdjDateThru: wcfDate('2027-01-20'),
+        TimeToAdj: wcfTime(0, 20),
+        VesselID: 10,
+        VesselName: 'Samish',
+        TidalAdj: false,
+      },
+    ];
+    stubByPath([
+      [
+        '/Schedule/rest/schedule/2027-01-20/1/10',
+        makeResponse({ AllRoutes: [9], TerminalCombos: [{ Times: [] }] }),
+      ],
+      ['/Schedule/rest/cacheflushdate', flushResponse()],
+      ['/Schedule/rest/timeadj', makeResponse(timeadj)],
+    ]);
+    const result = await svc.getSchedule(1, 10, '2027-01-20', false, createMockContext());
+    expect(result.cancelledSailings).toEqual([
+      {
+        departureTime: '2027-01-21T07:45:00.000Z',
+        departureTimeLocal: '2027-01-20T23:45:00.000-08:00',
+        serviceDate: '2027-01-20',
+        vesselName: 'Samish',
+        vesselId: 10,
+        tidal: false,
+      },
+    ]);
+  });
+
+  it('places wall-clock times accurately across PST, PDT, spring-forward, fall-back, and multi-day ranges', async () => {
+    const timeadj = [
+      // Multi-day PDT range (2027-06-14 through 2027-06-16): 05:05 and post-midnight 00:35.
+      {
+        RouteID: 8,
+        TerminalID: 17,
+        AdjType: 2,
+        DepArrIndicator: 1,
+        AdjDateFrom: wcfDate('2027-06-14', '-07:00'),
+        AdjDateThru: wcfDate('2027-06-16', '-07:00'),
+        TimeToAdj: wcfTime(5, 5),
+        VesselID: 66,
+        VesselName: 'Salish',
+        TidalAdj: true,
+      },
+      {
+        RouteID: 8,
+        TerminalID: 17,
+        AdjType: 2,
+        DepArrIndicator: 1,
+        AdjDateFrom: wcfDate('2027-06-14', '-07:00'),
+        AdjDateThru: wcfDate('2027-06-16', '-07:00'),
+        TimeToAdj: wcfTime(0, 35),
+        VesselID: 66,
+        VesselName: 'Salish',
+        TidalAdj: false,
+      },
+      // Spring-forward boundary: 2027-03-13 01:30 (calendar 2027-03-14 PST -08:00) vs 2027-03-14 05:05 (PDT -07:00).
+      {
+        RouteID: 8,
+        TerminalID: 17,
+        AdjType: 2,
+        DepArrIndicator: 1,
+        AdjDateFrom: wcfDate('2027-03-13', '-08:00'),
+        AdjDateThru: wcfDate('2027-03-13', '-08:00'),
+        TimeToAdj: wcfTime(1, 30),
+        TidalAdj: false,
+      },
+      {
+        RouteID: 8,
+        TerminalID: 17,
+        AdjType: 2,
+        DepArrIndicator: 1,
+        AdjDateFrom: wcfDate('2027-03-14', '-08:00'),
+        AdjDateThru: wcfDate('2027-03-14', '-08:00'),
+        TimeToAdj: wcfTime(5, 5),
+        TidalAdj: true,
+      },
+    ];
+    const emptyRoute8 = { AllRoutes: [8], TerminalCombos: [{ Times: [] }] };
+    stubByPath([
+      ['/Schedule/rest/schedule/', makeResponse(emptyRoute8)],
+      ['/Schedule/rest/cacheflushdate', flushResponse()],
+      ['/Schedule/rest/timeadj', makeResponse(timeadj)],
+    ]);
+
+    // Inside multi-day PDT range (sorted chronologically: 05:05 before next-day 00:35).
+    const pdt = await svc.getSchedule(17, 11, '2027-06-15', false, createMockContext());
+    expect(pdt.cancelledSailings).toEqual([
+      {
+        departureTime: '2027-06-15T12:05:00.000Z',
+        departureTimeLocal: '2027-06-15T05:05:00.000-07:00',
+        serviceDate: '2027-06-15',
+        vesselName: 'Salish',
+        vesselId: 66,
+        tidal: true,
+      },
+      {
+        departureTime: '2027-06-16T07:35:00.000Z',
+        departureTimeLocal: '2027-06-16T00:35:00.000-07:00',
+        serviceDate: '2027-06-15',
+        vesselName: 'Salish',
+        vesselId: 66,
+        tidal: false,
+      },
+    ]);
+
+    // Outside multi-day range (day before and day after).
+    expect(
+      (await svc.getSchedule(17, 11, '2027-06-13', false, createMockContext())).cancelledSailings,
+    ).toEqual([]);
+    expect(
+      (await svc.getSchedule(17, 11, '2027-06-17', false, createMockContext())).cancelledSailings,
+    ).toEqual([]);
+
+    // Spring-forward: 01:30 on calendar 2027-03-14 is still PST (-08:00), 05:05 is PDT (-07:00).
+    const preDst = await svc.getSchedule(17, 11, '2027-03-13', false, createMockContext());
+    expect(preDst.cancelledSailings?.[0]).toEqual({
+      departureTime: '2027-03-14T09:30:00.000Z',
+      departureTimeLocal: '2027-03-14T01:30:00.000-08:00',
+      serviceDate: '2027-03-13',
+      tidal: false,
+    });
+    const postDst = await svc.getSchedule(17, 11, '2027-03-14', false, createMockContext());
+    expect(postDst.cancelledSailings?.[0]).toEqual({
+      departureTime: '2027-03-14T12:05:00.000Z',
+      departureTimeLocal: '2027-03-14T05:05:00.000-07:00',
+      serviceDate: '2027-03-14',
+      tidal: true,
+    });
+  });
+
+  it('carries over post-midnight cancelled sailings from the previous service day under remainingOnly', async () => {
+    vi.setSystemTime(new Date('2026-12-26T08:20:00Z')); // 00:20 PST on 2026-12-26
+    const timeadj = [
+      // Previous service day (2026-12-25) 00:35 cancelled (calendar 2026-12-26 00:35, still > now).
+      {
+        RouteID: 15,
+        TerminalID: 20,
+        AdjType: 2,
+        DepArrIndicator: 1,
+        AdjDateFrom: wcfDate('2026-12-25'),
+        AdjDateThru: wcfDate('2026-12-25'),
+        TimeToAdj: wcfTime(0, 35),
+        VesselName: 'Kittitas',
+        VesselID: 16,
+        TidalAdj: false,
+      },
+      // Previous service day 00:10 cancelled (already past 00:20 — must be filtered out by > now).
+      {
+        RouteID: 15,
+        TerminalID: 20,
+        AdjType: 2,
+        DepArrIndicator: 1,
+        AdjDateFrom: wcfDate('2026-12-25'),
+        AdjDateThru: wcfDate('2026-12-25'),
+        TimeToAdj: wcfTime(0, 10),
+        VesselName: 'Kittitas',
+        VesselID: 16,
+        TidalAdj: false,
+      },
+      // Today (2026-12-26) 06:00 cancelled (> now).
+      {
+        RouteID: 15,
+        TerminalID: 20,
+        AdjType: 2,
+        DepArrIndicator: 1,
+        AdjDateFrom: wcfDate('2026-12-26'),
+        AdjDateThru: wcfDate('2026-12-26'),
+        TimeToAdj: wcfTime(6, 0),
+        VesselName: 'Issaquah',
+        VesselID: 14,
+        TidalAdj: false,
+      },
+    ];
+    stubByPath([
+      [
+        '/Schedule/rest/scheduletoday/20/22/true',
+        makeResponse({ AllRoutes: [15], TerminalCombos: [{ Times: [] }] }),
+      ],
+      [
+        '/Schedule/rest/schedule/2026-12-25/20/22',
+        makeResponse({ AllRoutes: [15], TerminalCombos: [{ Times: [] }] }),
+      ],
+      ['/Schedule/rest/cacheflushdate', flushResponse()],
+      ['/Schedule/rest/timeadj', makeResponse(timeadj)],
+    ]);
+
+    const result = await svc.getSchedule(20, 22, '2026-12-26', true, createMockContext());
+    expect(result.cancelledSailings).toEqual([
+      {
+        departureTime: '2026-12-26T08:35:00.000Z',
+        departureTimeLocal: '2026-12-26T00:35:00.000-08:00',
+        serviceDate: '2026-12-25',
+        vesselName: 'Kittitas',
+        vesselId: 16,
+        tidal: false,
+      },
+      {
+        departureTime: '2026-12-26T14:00:00.000Z',
+        departureTimeLocal: '2026-12-26T06:00:00.000-08:00',
+        serviceDate: '2026-12-26',
+        vesselName: 'Issaquah',
+        vesselId: 14,
+        tidal: false,
+      },
+    ]);
+    // cacheflushdate and timeadj are each fetched once, reused across both days.
+    const flushCalls = mockFetch.mock.calls.filter(([u]) => String(u).includes('/cacheflushdate'));
+    const adjCalls = mockFetch.mock.calls.filter(([u]) => String(u).includes('/timeadj'));
+    expect(flushCalls).toHaveLength(1);
+    expect(adjCalls).toHaveLength(1);
+  });
+
+  it('caches timeadj until cacheflushdate changes, isolates caller mutation, and prevents stale overwrite', async () => {
+    let stamp = FLUSH_STAMP;
+    let timeadjData: unknown[] = [
+      {
+        RouteID: 1,
+        TerminalID: 16,
+        AdjType: 2,
+        DepArrIndicator: 1,
+        AdjDateFrom: wcfDate('2026-12-25'),
+        AdjDateThru: wcfDate('2026-12-25'),
+        TimeToAdj: wcfTime(5, 5),
+        VesselName: 'Chetzemoka',
+        TidalAdj: false,
+      },
+    ];
+    let releaseHeld: (() => void) | undefined;
+    let holdOnce = false;
+    let adjFetches = 0;
+
+    mockFetch.mockImplementation(async (url) => {
+      const path = String(url).split('?')[0] ?? '';
+      if (path.includes('/scheduletoday/')) {
+        return makeResponse({ AllRoutes: [1], TerminalCombos: [{ Times: [] }] });
+      }
+      if (path.endsWith('/cacheflushdate')) return flushResponse(stamp);
+      if (path.endsWith('/timeadj')) {
+        adjFetches++;
+        const payload = timeadjData;
+        if (holdOnce) {
+          holdOnce = false;
+          await new Promise<void>((resolve) => {
+            releaseHeld = resolve;
+          });
+        }
+        return makeResponse(payload);
+      }
+      throw new Error(`Unstubbed: ${path}`);
+    });
+
+    const first = await svc.getSchedule(16, 21, '2026-12-25', false, createMockContext());
+    expect(adjFetches).toBe(1);
+    expect(first.cancelledSailings).toHaveLength(1);
+    // Mutating the returned array must not corrupt the cache for subsequent callers.
+    first.cancelledSailings?.push({
+      departureTime: '2026-12-25T20:00:00.000Z',
+      departureTimeLocal: '2026-12-25T12:00:00.000-08:00',
+      serviceDate: '2026-12-25',
+    });
+
+    const second = await svc.getSchedule(16, 21, '2026-12-25', false, createMockContext());
+    expect(adjFetches).toBe(1);
+    expect(second.cancelledSailings).toHaveLength(1);
+
+    // Flush stamp changes: hold the slow call under S2 while a newer S3 arrives.
+    stamp = '/Date(1790371200000-0700)/';
+    holdOnce = true;
+    const slow = svc.getSchedule(16, 21, '2026-12-25', false, createMockContext());
+    await vi.waitFor(() => expect(releaseHeld).toBeDefined());
+
+    stamp = '/Date(1790457600000-0700)/';
+    timeadjData = [];
+    const fresh = await svc.getSchedule(16, 21, '2026-12-25', false, createMockContext());
+    expect(fresh.cancelledSailings).toEqual([]);
+
+    releaseHeld?.();
+    await slow;
+
+    // Next call under S3 still sees S3's empty list, never the slow pre-flush data.
+    const afterRace = await svc.getSchedule(16, 21, '2026-12-25', false, createMockContext());
+    expect(afterRace.cancelledSailings).toEqual([]);
+  });
+
+  it('degrades on cacheflushdate or timeadj failure while rethrowing caller abort and invalid_access_code', async () => {
+    const baseSched = { AllRoutes: [1, 1], TerminalCombos: [{ Times: [] }] };
+
+    // 1. cacheflushdate 503 → degrades cleanly, omits cancelledSailings, sets cancellationsUnread.
+    stubByPath([
+      ['/scheduletoday/', makeResponse(baseSched)],
+      ['/cacheflushdate', makeResponse('Unavailable', 503, 'text/plain')],
+    ]);
+    const flushDown = await svc.getSchedule(16, 21, '2026-12-25', false, createMockContext());
+    expect(flushDown.routeIds).toEqual([1]); // deduplicated AllRoutes (#84)
+    expect('cancelledSailings' in flushDown).toBe(false);
+    expect(flushDown.cancellationsUnread).toEqual({ detail: 'WSF answered HTTP 503' });
+
+    // 2. timeadj 503 → degrades cleanly.
+    stubByPath([
+      ['/scheduletoday/', makeResponse(baseSched)],
+      ['/cacheflushdate', flushResponse()],
+      ['/timeadj', makeResponse('Unavailable', 503, 'text/plain')],
+    ]);
+    const adjDown = await svc.getSchedule(16, 21, '2026-12-25', false, createMockContext());
+    expect('cancelledSailings' in adjDown).toBe(false);
+    expect(adjDown.cancellationsUnread).toEqual({ detail: 'WSF answered HTTP 503' });
+
+    // 3. invalid_access_code on timeadj → MUST rethrow ConfigurationError.
+    stubByPath([
+      ['/scheduletoday/', makeResponse(baseSched)],
+      ['/cacheflushdate', flushResponse()],
+      ['/timeadj', makeResponse(UNREGISTERED_CODE_BODY, 400)],
+    ]);
+    const authErr = (await svc
+      .getSchedule(16, 21, '2026-12-25', false, createMockContext())
+      .catch((e) => e)) as McpError;
+    expect(authErr).toBeInstanceOf(McpError);
+    expect(authErr.code).toBe(JsonRpcErrorCode.ConfigurationError);
+    expect(authErr.data?.reason).toBe('invalid_access_code');
+
+    // 4. Caller abort during timeadj → MUST rethrow and NOT poison a subsequent caller.
+    const controller = new AbortController();
+    let abortNext = true;
+    mockFetch.mockImplementation((url) => {
+      const path = String(url).split('?')[0] ?? '';
+      if (path.includes('/scheduletoday/')) return Promise.resolve(makeResponse(baseSched));
+      if (path.endsWith('/cacheflushdate')) return Promise.resolve(flushResponse());
+      if (path.endsWith('/timeadj')) {
+        if (abortNext) {
+          abortNext = false;
+          controller.abort();
+          return Promise.reject(Object.assign(new Error('Aborted.'), { name: 'AbortError' }));
+        }
+        return Promise.resolve(makeResponse([]));
+      }
+      return Promise.reject(new Error(`Unstubbed: ${path}`));
+    });
+    const abortErr = (await svc
+      .getSchedule(16, 21, '2026-12-25', false, createMockContext({ signal: controller.signal }))
+      .catch((e) => e)) as McpError;
+    expect(abortErr).toBeInstanceOf(McpError);
+    expect(abortErr.message).toBe('WSF Ferry API request cancelled.');
+
+    const unaffected = await svc.getSchedule(16, 21, '2026-12-25', false, createMockContext());
+    expect(unaffected.cancelledSailings).toEqual([]);
+  });
+
+  it('handles AllRoutes: [] without fetching timeadj, and omits sparse timeadj fields', async () => {
+    stubByPath([
+      ['/scheduletoday/', makeResponse({ AllRoutes: [], TerminalCombos: [{ Times: [] }] })],
+    ]);
+    const emptyRoutes = await svc.getSchedule(16, 21, '2026-12-25', false, createMockContext());
+    expect(emptyRoutes.routeIds).toEqual([]);
+    expect(emptyRoutes.cancelledSailings).toEqual([]);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    mockFetch.mockClear();
+    stubByPath([
+      ['/scheduletoday/', makeResponse({ AllRoutes: [1], TerminalCombos: [{ Times: [] }] })],
+      ['/cacheflushdate', flushResponse()],
+      [
+        '/timeadj',
+        makeResponse([
+          // Sparse row without VesselID, VesselName, TidalAdj.
+          {
+            RouteID: 1,
+            TerminalID: 16,
+            AdjType: 2,
+            DepArrIndicator: 1,
+            AdjDateFrom: wcfDate('2026-12-25'),
+            AdjDateThru: wcfDate('2026-12-25'),
+            TimeToAdj: wcfTime(6, 15),
+          },
+          // Unparseable row skipped cleanly.
+          { RouteID: 1, TerminalID: 16, AdjType: 2, DepArrIndicator: 1, TimeToAdj: null },
+        ]),
+      ],
+    ]);
+    const sparse = await svc.getSchedule(16, 21, '2026-12-25', false, createMockContext());
+    expect(sparse.cancelledSailings).toEqual([
+      {
+        departureTime: '2026-12-25T14:15:00.000Z',
+        departureTimeLocal: '2026-12-25T06:15:00.000-08:00',
+        serviceDate: '2026-12-25',
+      },
+    ]);
+  });
+
+  it('deduplicates live Alert #121627 impactedRouteIds from alerts capture', async () => {
+    const raw = ferryFixture<unknown[]>('alerts-2026-12-25');
+    mockFetch.mockResolvedValue(makeResponse(raw));
+    const alerts = await svc.getAlerts(createMockContext());
+    expect(alerts).toHaveLength(14);
+    const fleetWide = alerts.find((a) => a.alertId === 121627);
+    expect(fleetWide?.affectsAllRoutes).toBe(true);
+    expect(fleetWide?.impactedRouteIds.filter((id) => id === 272)).toHaveLength(1);
+    expect(fleetWide?.impactedRouteIds).toHaveLength(19);
   });
 });
 
@@ -2482,6 +3261,48 @@ describe('FerryApiService — access code never reaches the error payload', () =
     expect(wirePayload(err)).not.toContain(ACCESS_CODE);
     expect(String((err as McpError).data?.url)).not.toContain('?');
   });
+
+  it('scrubs apiaccesscode echoed in an HTTP 200 {"Message"} validation error', async () => {
+    mockFetch.mockResolvedValue(
+      makeResponse({
+        Message: `Invalid request for /Ferries/API/Schedule/rest/schedule/2026-05-23/9999/9998?apiaccesscode=${ACCESS_CODE}`,
+      }),
+    );
+    const err = (await svc
+      .getSchedule(9999, 9998, '2026-05-23', false, createMockContext())
+      .catch((e) => e)) as McpError;
+    expect(err).toBeInstanceOf(McpError);
+    expect(err.code).toBe(JsonRpcErrorCode.ValidationError);
+    expect(err.message).toContain('[credential redacted]');
+    expect(err.message).not.toContain(ACCESS_CODE);
+    expect(wirePayload(err)).not.toContain(ACCESS_CODE);
+  });
+
+  it.each([
+    ['HTTP 400', 400],
+    ['HTTP 200', 200],
+  ])(
+    'scrubs apiaccesscode echoed in an %s {"Message"} TripDate rejection',
+    async (_label, status) => {
+      mockFetch.mockResolvedValue(
+        makeResponse(
+          {
+            Message: `The TripDate 1/1/2099 is not valid for /Ferries/API/Schedule/rest/routedetails/2099-01-01?apiaccesscode=${ACCESS_CODE}.`,
+          },
+          status,
+        ),
+      );
+      const err = (await svc
+        .getRoutes('2099-01-01', createMockContext())
+        .catch((e) => e)) as McpError;
+      expect(err).toBeInstanceOf(McpError);
+      expect(err.code).toBe(JsonRpcErrorCode.ValidationError);
+      expect(err.data).toMatchObject({ reason: 'invalid_date', retryable: false, status });
+      expect(err.message).toContain('[credential redacted]');
+      expect(err.message).not.toContain(ACCESS_CODE);
+      expect(wirePayload(err)).not.toContain(ACCESS_CODE);
+    },
+  );
 
   it('scrubs an upstream body that echoes the request query string', async () => {
     mockFetch.mockResolvedValue(
@@ -2663,9 +3484,24 @@ describe('FerryApiService.getFares', () => {
     expect(result.combo).toEqual({ kind: 'read' });
   });
 
-  it('answers null line items and a null combo with an empty list and no names', async () => {
-    stubFares(makeResponse(null), makeResponse(null));
-    expect(await getFares()).toEqual({ fares: [], combo: { kind: 'read' } });
+  it('rejects null line items as non-retryable api_unavailable', async () => {
+    stubFares(makeResponse(null), makeResponse(TERMINAL_COMBOS['1-10']));
+    const err = await getFares().catch((e) => e);
+    expect(err).toBeInstanceOf(McpError);
+    expect((err as McpError).code).toBe(JsonRpcErrorCode.ServiceUnavailable);
+    expect((err as McpError).data).toMatchObject({
+      reason: 'api_unavailable',
+      retryable: false,
+      status: 200,
+    });
+  });
+
+  it('degrades a null terminal combo to unavailable when line items arrive', async () => {
+    stubFares(makeResponse([]), makeResponse(null));
+    expect(await getFares()).toEqual({
+      fares: [],
+      combo: { kind: 'unavailable', detail: 'the request failed' },
+    });
   });
 
   describe('a failed line-items request fails the call, whatever the combo did', () => {
@@ -2775,6 +3611,8 @@ describe('FerryApiService.getFares', () => {
       ],
       ['a timeout', timeoutError(), 'the request timed out'],
       ['a network failure', new Error('Unable to connect.'), 'the request failed'],
+      ['malformed JSON', makeResponse('not json'), 'the request failed'],
+      ['a null body', makeResponse(null), 'the request failed'],
     ])('degrades on %s to the line items alone, saying why', async (_label, combo, detail) => {
       stubFares(makeResponse(fareLineItems('1-10-oneway')), combo);
       const result = await getFares();
@@ -2810,8 +3648,23 @@ describe('FerryApiService.getFares', () => {
     });
 
     it('rethrows a failure that is not a classified upstream error', async () => {
-      stubFares(makeResponse(fareLineItems('1-10-oneway')), makeResponse('not json'));
-      await expect(getFares()).rejects.toBeInstanceOf(SyntaxError);
+      // A broken Response.headers throws a TypeError outside the classified network/parse catch,
+      // proving readFareCombo does not swallow programmer defects.
+      const brokenResponse = {
+        ok: true,
+        status: 200,
+        headers: {
+          get: () => {
+            throw new TypeError('unexpected headers defect');
+          },
+        },
+        text: () => Promise.resolve('{}'),
+      };
+      stubFares(
+        makeResponse(fareLineItems('1-10-oneway')),
+        brokenResponse as unknown as ReturnType<typeof makeResponse>,
+      );
+      await expect(getFares()).rejects.toBeInstanceOf(TypeError);
     });
   });
 
@@ -2858,5 +3711,325 @@ describe('FerryApiService.getFares', () => {
       await svc.hasRoutes(FARES_TRIP_DATE, createMockContext());
       expect(timeoutSpy.mock.calls).toEqual([[15_000]]);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// getVesselHistory
+// ---------------------------------------------------------------------------
+
+describe('FerryApiService.getVesselHistory', () => {
+  let svc: FerryApiService;
+
+  beforeEach(() => {
+    svc = new FerryApiService({} as never, {} as never);
+  });
+
+  it('normalizes live Wenatchee history, omits VesselId and Date, and emits Pacific Local siblings across DST', async () => {
+    const raw = ferryFixture<RawVesselHistoryEntry[]>('vesselhistory-wenatchee-sample');
+    mockFetch.mockResolvedValue(makeResponse(raw));
+
+    const result = await svc.getVesselHistory(
+      { vesselName: '  Wenatchee  ', dateStart: '2026-11-01', dateEnd: '2026-11-01' },
+      createMockContext(),
+    );
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const url = String(nth(mockFetch.mock.calls)[0]);
+    expect(url).toBe(
+      `https://www.wsdot.wa.gov/Ferries/API/Vessels/rest/vesselhistory/Wenatchee/2026-11-01/2026-11-01?apiaccesscode=${ACCESS_CODE}`,
+    );
+
+    expect(result.vesselName).toBe('Wenatchee');
+    expect(result.dateStart).toBe('2026-11-01');
+    expect(result.dateEnd).toBe('2026-11-01');
+    expect(result.unfilteredCount).toBe(6);
+    expect(result.sailings).toHaveLength(6);
+
+    // Row 0 is before Nov 1 fall-back (PDT -07:00); Row 5 is after fall-back (PST -08:00).
+    expect(result.sailings[0]).toEqual({
+      vessel: 'Wenatchee',
+      departing: 'Bainbridge',
+      arriving: 'Colman',
+      scheduledDepart: '2026-11-01T07:00:00.000Z',
+      scheduledDepartLocal: '2026-11-01T00:00:00.000-07:00',
+      actualDepart: '2026-11-01T07:01:55.000Z',
+      actualDepartLocal: '2026-11-01T00:01:55.000-07:00',
+      estArrival: '2026-11-01T07:34:58.000Z',
+      estArrivalLocal: '2026-11-01T00:34:58.000-07:00',
+    });
+    expect(result.sailings[5]).toEqual({
+      vessel: 'Wenatchee',
+      departing: 'Colman',
+      arriving: 'Bainbridge',
+      scheduledDepart: '2026-11-01T14:10:00.000Z',
+      scheduledDepartLocal: '2026-11-01T06:10:00.000-08:00',
+      actualDepart: '2026-11-01T14:12:29.000Z',
+      actualDepartLocal: '2026-11-01T06:12:29.000-08:00',
+      estArrival: '2026-11-01T14:44:00.000Z',
+      estArrivalLocal: '2026-11-01T06:44:00.000-08:00',
+    });
+    for (const s of result.sailings) {
+      expect(s).not.toHaveProperty('vesselId');
+      expect(s).not.toHaveProperty('VesselId');
+      expect(s).not.toHaveProperty('date');
+      expect(s).not.toHaveProperty('Date');
+    }
+  });
+
+  it('strips internal whitespace in the URL path for multi-word vessels while preserving trimmed echo', async () => {
+    mockFetch.mockResolvedValue(makeResponse([]));
+    const result = await svc.getVesselHistory(
+      { vesselName: '  Walla   Walla  ', dateStart: '2026-12-18', dateEnd: '2026-12-24' },
+      createMockContext(),
+    );
+
+    expect(result.vesselName).toBe('Walla   Walla');
+    const url = String(nth(mockFetch.mock.calls)[0]);
+    expect(url).toContain('/Vessels/rest/vesselhistory/WallaWalla/2026-12-18/2026-12-24?');
+  });
+
+  it('URL-encodes special characters in the stripped vessel path segment', async () => {
+    mockFetch.mockResolvedValue(makeResponse([]));
+    await svc.getVesselHistory(
+      { vesselName: 'Vessel/Name#1?x=1', dateStart: '2026-12-18', dateEnd: '2026-12-18' },
+      createMockContext(),
+    );
+
+    const url = String(nth(mockFetch.mock.calls)[0]);
+    expect(url).toContain(
+      '/Vessels/rest/vesselhistory/Vessel%2FName%231%3Fx%3D1/2026-12-18/2026-12-18?',
+    );
+  });
+
+  it('normalizes sparse live Chelan rows with null Arriving/EstArrival and omits DateTime.MinValue', async () => {
+    const raw = ferryFixture<RawVesselHistoryEntry[]>('vesselhistory-chelan-sample');
+    const withSentinel: RawVesselHistoryEntry[] = [
+      ...raw,
+      {
+        VesselId: 99,
+        Vessel: '   ',
+        Departing: '',
+        Arriving: null,
+        ScheduledDepart: '/Date(-62135568000000-0800)/',
+        ActualDepart: '  ',
+        EstArrival: '/Date(-62135568000000-0800)/',
+        Date: '/Date(-62135568000000-0800)/',
+      },
+    ];
+    mockFetch.mockResolvedValue(makeResponse(withSentinel));
+
+    const result = await svc.getVesselHistory(
+      { vesselName: 'Chelan', dateStart: '2026-12-18', dateEnd: '2026-12-24' },
+      createMockContext(),
+    );
+
+    expect(result.unfilteredCount).toBe(10);
+    // Index 7 in the live fixture is the real sparse Lopez sailing (Arriving: null, EstArrival: null).
+    expect(result.sailings[7]).toEqual({
+      vessel: 'Chelan',
+      departing: 'Lopez',
+      scheduledDepart: '2026-12-22T03:40:00.000Z',
+      scheduledDepartLocal: '2026-12-21T19:40:00.000-08:00',
+      actualDepart: '2026-12-22T02:55:47.000Z',
+      actualDepartLocal: '2026-12-21T18:55:47.000-08:00',
+    });
+    expect(result.sailings[7]).not.toHaveProperty('arriving');
+    expect(result.sailings[7]).not.toHaveProperty('estArrival');
+    expect(result.sailings[7]).not.toHaveProperty('estArrivalLocal');
+    // Sentinel/blank row collapses cleanly to {} and sorts last.
+    expect(result.sailings[9]).toEqual({});
+  });
+
+  it('sorts out-of-order upstream rows deterministically by scheduledDepart then actualDepart', async () => {
+    const raw: RawVesselHistoryEntry[] = [
+      {
+        Vessel: 'Wenatchee',
+        Departing: 'Colman',
+        Arriving: 'Bainbridge',
+        ScheduledDepart: '/Date(1793519100000-0700)/',
+        ActualDepart: '/Date(1793519335000-0700)/',
+      },
+      {
+        Vessel: 'Wenatchee',
+        Departing: 'Bainbridge',
+        Arriving: 'Colman',
+        ScheduledDepart: '/Date(1793516400000-0700)/',
+        ActualDepart: '/Date(1793516515000-0700)/',
+      },
+      {
+        Vessel: 'Wenatchee',
+        Departing: 'Bainbridge',
+        Arriving: 'Colman',
+        ScheduledDepart: '/Date(1793516400000-0700)/',
+        ActualDepart: '/Date(1793516400000-0700)/',
+      },
+    ];
+    mockFetch.mockResolvedValue(makeResponse(raw));
+
+    const result = await svc.getVesselHistory(
+      { vesselName: 'Wenatchee', dateStart: '2026-11-01', dateEnd: '2026-11-01' },
+      createMockContext(),
+    );
+
+    expect(result.sailings.map((s) => s.actualDepart)).toEqual([
+      '2026-11-01T07:00:00.000Z',
+      '2026-11-01T07:01:55.000Z',
+      '2026-11-01T07:48:55.000Z',
+    ]);
+  });
+
+  it('maps all 20 WSF terminal IDs (case-insensitive) for both departingTerminalId and arrivingTerminalId', async () => {
+    expect(VESSEL_HISTORY_TERMINAL_NAMES.size).toBe(20);
+    const syntheticRows: RawVesselHistoryEntry[] = [];
+    for (const [terminalId, names] of VESSEL_HISTORY_TERMINAL_NAMES.entries()) {
+      for (const name of names) {
+        syntheticRows.push({
+          Vessel: 'TestVessel',
+          Departing: ` ${name.toLowerCase()} `,
+          Arriving: ` ${name.toUpperCase()} `,
+          ScheduledDepart: `/Date(${1797600600000 + terminalId * 60_000}-0800)/`,
+        });
+      }
+    }
+
+    for (const [terminalId, names] of VESSEL_HISTORY_TERMINAL_NAMES.entries()) {
+      mockFetch.mockResolvedValue(makeResponse(syntheticRows));
+      const res = await svc.getVesselHistory(
+        {
+          vesselName: 'TestVessel',
+          dateStart: '2026-12-18',
+          dateEnd: '2026-12-18',
+          departingTerminalId: terminalId,
+          arrivingTerminalId: terminalId,
+        },
+        createMockContext(),
+      );
+      expect(res.unfilteredCount).toBe(syntheticRows.length);
+      expect(res.sailings).toHaveLength(names.length);
+    }
+  });
+
+  it('combines departingTerminalId and arrivingTerminalId filters and excludes sparse rows missing the filtered terminal', async () => {
+    const raw = ferryFixture<RawVesselHistoryEntry[]>('vesselhistory-chelan-sample');
+    mockFetch.mockResolvedValue(makeResponse(raw));
+
+    // Lopez (13) → Anacortes (1): matches row 3 only, excludes row 7 (Departing: Lopez, Arriving: null).
+    const pair = await svc.getVesselHistory(
+      {
+        vesselName: 'Chelan',
+        dateStart: '2026-12-18',
+        dateEnd: '2026-12-24',
+        departingTerminalId: 13,
+        arrivingTerminalId: 1,
+      },
+      createMockContext(),
+    );
+    expect(pair.unfilteredCount).toBe(9);
+    expect(pair.sailings).toHaveLength(1);
+    expect(pair.sailings[0]).toMatchObject({ departing: 'Lopez', arriving: 'Anacortes' });
+
+    // Departing Lopez (13) without arriving filter retains both row 3 and sparse row 7.
+    mockFetch.mockResolvedValue(makeResponse(raw));
+    const departingOnly = await svc.getVesselHistory(
+      {
+        vesselName: 'Chelan',
+        dateStart: '2026-12-18',
+        dateEnd: '2026-12-24',
+        departingTerminalId: 13,
+      },
+      createMockContext(),
+    );
+    expect(departingOnly.sailings).toHaveLength(2);
+    expect(departingOnly.sailings[1]?.arriving).toBeUndefined();
+  });
+
+  it.each([
+    ['1-day range', '2026-12-24', '2026-12-24'],
+    ['30-day range', '2026-11-01', '2026-11-30'],
+    ['31-day boundary', '2026-10-01', '2026-10-31'],
+    ['DST fall-back 31-day range', '2026-10-15', '2026-11-14'],
+    ['DST spring-forward 31-day range', '2026-03-01', '2026-03-31'],
+    ['ISO timestamp prefixes', '2026-11-01T10:00:00Z', '2026-11-30T23:59:59-08:00'],
+  ])('accepts valid date window: %s', async (_label, dateStart, dateEnd) => {
+    mockFetch.mockResolvedValue(makeResponse([]));
+    const res = await svc.getVesselHistory(
+      { vesselName: 'Wenatchee', dateStart, dateEnd },
+      createMockContext(),
+    );
+    expect(res.dateStart).toBe(dateStart.slice(0, 10));
+    expect(res.dateEnd).toBe(dateEnd.slice(0, 10));
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects blank or over-length vesselName before calling WSF', async () => {
+    for (const bad of ['', '   ', 'x'.repeat(201)]) {
+      const err = (await svc
+        .getVesselHistory(
+          { vesselName: bad, dateStart: '2026-11-01', dateEnd: '2026-11-01' },
+          createMockContext(),
+        )
+        .catch((e) => e)) as McpError;
+      expect(err).toBeInstanceOf(McpError);
+      expect(err.code).toBe(JsonRpcErrorCode.ValidationError);
+    }
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['impossible dateStart', '2026-02-30', '2026-03-01', 'dateStart'],
+    ['impossible dateEnd', '2026-02-01', '2026-02-29', 'dateEnd'],
+    ['malformed dateStart', 'not-a-date', '2026-03-01', 'dateStart'],
+  ])(
+    'rejects %s with invalid_date before calling WSF',
+    async (_label, dateStart, dateEnd, field) => {
+      const err = (await svc
+        .getVesselHistory({ vesselName: 'Wenatchee', dateStart, dateEnd }, createMockContext())
+        .catch((e) => e)) as McpError;
+      expect(err).toBeInstanceOf(McpError);
+      expect(err.code).toBe(JsonRpcErrorCode.ValidationError);
+      expect(err.data).toMatchObject({ reason: 'invalid_date', retryable: false });
+      expect(err.message).toContain(field);
+      expect(mockFetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['reversed range', '2026-12-25', '2026-12-20'],
+    ['32-day range', '2026-10-01', '2026-11-01'],
+    ['DST-spanning 32-day range', '2026-10-15', '2026-11-15'],
+  ])(
+    'rejects %s with invalid_date_range before calling WSF',
+    async (_label, dateStart, dateEnd) => {
+      const err = (await svc
+        .getVesselHistory({ vesselName: 'Wenatchee', dateStart, dateEnd }, createMockContext())
+        .catch((e) => e)) as McpError;
+      expect(err).toBeInstanceOf(McpError);
+      expect(err.code).toBe(JsonRpcErrorCode.ValidationError);
+      expect(err.data).toMatchObject({ reason: 'invalid_date_range', retryable: false });
+      if (dateStart > dateEnd) {
+        expect(err.message).toContain('on or before');
+      } else {
+        expect(err.message).toContain(`${MAX_VESSEL_HISTORY_DAYS}`);
+      }
+      expect(mockFetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['departingTerminalId', { departingTerminalId: 999 }],
+    ['arrivingTerminalId', { arrivingTerminalId: 2 }],
+    ['zero terminalId', { departingTerminalId: 0 }],
+  ])('rejects unknown %s with invalid_terminal_id before calling WSF', async (_label, filter) => {
+    const err = (await svc
+      .getVesselHistory(
+        { vesselName: 'Wenatchee', dateStart: '2026-11-01', dateEnd: '2026-11-01', ...filter },
+        createMockContext(),
+      )
+      .catch((e) => e)) as McpError;
+    expect(err).toBeInstanceOf(McpError);
+    expect(err.code).toBe(JsonRpcErrorCode.ValidationError);
+    expect(err.data).toMatchObject({ reason: 'invalid_terminal_id', retryable: false });
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 });

@@ -20,8 +20,10 @@ import {
   getFerryTerminals,
   getMountainPasses,
   getTerminalSpace,
+  getTollRateHistory,
   getTollRates,
   getTravelTimes,
+  getVesselHistory,
   getVesselLocations,
   searchAlerts,
   searchCameras,
@@ -48,8 +50,24 @@ const tools = [
   { tool: getFerryTerminals, valid: {} },
   { tool: getMountainPasses, valid: {} },
   { tool: getTerminalSpace, valid: { departingTerminalId: 7, offset: 0, limit: 5 } },
+  {
+    tool: getTollRateHistory,
+    valid: { fromDate: '2026-12-24T07:00', stateRoute: 'I-405', tripName: '405tp02898' },
+  },
   { tool: getTollRates, valid: { stateRoute: 'SR 520', offset: 0, limit: 5 } },
   { tool: getTravelTimes, valid: { route: 'I-5', offset: 0, limit: 5 } },
+  {
+    tool: getVesselHistory,
+    valid: {
+      vesselName: 'Wenatchee',
+      dateStart: '2026-11-01',
+      dateEnd: '2026-11-30',
+      departingTerminalId: 3,
+      arrivingTerminalId: 7,
+      offset: 0,
+      limit: 5,
+    },
+  },
   { tool: getVesselLocations, valid: {} },
   { tool: searchAlerts, valid: { stateRoute: 'I-90', region: 'Northwest', offset: 0, limit: 5 } },
   {
@@ -125,6 +143,7 @@ describe('paged tools advertise limit per WSDOT_CLAMP_LIMITS', () => {
     { tool: getTravelTimes, maximum: 500 },
     { tool: getTollRates, maximum: 500 },
     { tool: getTerminalSpace, maximum: 20 },
+    { tool: getVesselHistory, maximum: 500 },
   ] as const;
 
   const advertisedLimit = (tool: (typeof paged)[number]['tool']) =>
@@ -138,7 +157,7 @@ describe('paged tools advertise limit per WSDOT_CLAMP_LIMITS', () => {
     vi.unstubAllEnvs();
   });
 
-  it('lists exactly the five paged tools as taking a limit', () => {
+  it('lists exactly the six paged tools as taking a limit', () => {
     const withLimit = tools.filter(
       ({ tool }) => 'limit' in (z.toJSONSchema(tool.input, { io: 'input' }).properties ?? {}),
     );

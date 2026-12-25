@@ -1,5 +1,5 @@
 /**
- * @fileoverview Tool to fetch real-time vessel positions for all active WSF ferries.
+ * @fileoverview Tool to fetch real-time vessel positions for all WSF ferries.
  * @module mcp-server/tools/definitions/get-vessel-locations.tool
  */
 
@@ -9,11 +9,12 @@ import { escapeMarkdownInline } from '@cyanheads/mcp-ts-core/utils';
 import { coordinatePair } from '@/mcp-server/tools/coordinate-pair.js';
 import { localThenUtc } from '@/mcp-server/tools/local-time.js';
 import { getFerryApiService } from '@/services/ferry/ferry-service.js';
+import { CALL_BUDGET_MS } from '@/services/wsdot-http.js';
 
 export const getVesselLocations = tool('wsdot_get_vessel_locations', {
   title: 'Get Vessel Locations',
   description:
-    'Returns real-time AIS positions, speed, heading, ETA, and dock status for all active WSF vessels. Use for "where is the ferry now?", vessel tracking, or checking if a vessel is in service. Position data may lag by 30–60 seconds. Many fields are absent for vessels not currently operating.',
+    'Returns real-time AIS positions, speed, heading, ETA, and dock status for all WSF vessels (including vessels currently out of service). Use for "where is the ferry now?", vessel tracking, or checking if a vessel is in service. Position data may lag by 30–60 seconds. Many fields are absent for vessels not currently operating.',
   annotations: { readOnlyHint: true },
   input: z.object({}),
   output: z.object({
@@ -80,7 +81,9 @@ export const getVesselLocations = tool('wsdot_get_vessel_locations', {
               ),
             opRouteAbbrev: z
               .array(z.string())
-              .describe('Abbreviations of routes this vessel operates on.'),
+              .describe(
+                'Abbreviations of routes this vessel operates on. Vessel route codes differ from wsdot_get_ferry_routes routeAbbrev on some routes (e.g. "pt-cou" vs "pt-key", and Triangle Route vessels use "f-v-s" while routes split into "f-s", "f-v-s", and "s-v") — match vessels to routes using departingTerminalId and arrivingTerminalId instead.',
+              ),
             timestamp: z
               .string()
               .optional()
@@ -110,6 +113,15 @@ export const getVesselLocations = tool('wsdot_get_vessel_locations', {
       reason: 'api_unavailable',
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'WSF Ferry API is unreachable or returns a non-2xx response after retries.',
+      retryable: true,
+      recovery:
+        'Retry in 30 seconds. If the issue persists, check wsdot.wa.gov/ferries for service status.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'retry_deadline_exceeded',
+      code: JsonRpcErrorCode.Timeout,
+      when: `The WSF Ferry API request did not finish within its ${CALL_BUDGET_MS / 1000}-second budget, retries included.`,
       retryable: true,
       recovery:
         'Retry in 30 seconds. If the issue persists, check wsdot.wa.gov/ferries for service status.',

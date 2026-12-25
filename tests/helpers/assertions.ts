@@ -61,6 +61,16 @@ export function formattedText(blocks: readonly { type: string }[], index = 0): s
 }
 
 /**
+ * Returns every text block of a `runToolContract` result joined with newlines (rendered rows plus
+ * enrichment trailer). Throws when any block is not a text block.
+ *
+ * @param result - A `runToolContract` result.
+ */
+export function wireText(result: { content: readonly { type: string }[] }): string {
+  return result.content.map((_, index) => formattedText(result.content, index)).join('\n');
+}
+
+/**
  * Runs `call` and resolves to the error it threw, failing when it returns instead. Handlers
  * are declared to return either a value or a promise, so the call is wrapped rather than
  * chained off an assumed promise.

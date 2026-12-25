@@ -64,8 +64,9 @@ const WORDING = {
  *
  * The service has already classified an unregistered access code (a server configuration fault)
  * and a trip date outside WSF's window; both keep their own reason, as does an outage. What remains
- * of a rejection — a 200 + `{"Message"}` body (the service's `ValidationError`) or a real HTTP 4xx —
- * means WSF has nothing for this pair on this date. WSF rejects every pair on an in-window date
+ * of a rejection — a 200 + `{"Message"}` body (the service's `ValidationError`) or a non-transient
+ * HTTP 4xx (excluding 408 Request Timeout and 429 Too Many Requests) — means WSF has nothing for
+ * this pair on this date. WSF rejects every pair on an in-window date
  * whose season has no sailings loaded, in the same words it uses for a pair that never has service,
  * so the date's route list tells the two apart: no routes is `invalid_date`, otherwise
  * `invalid_terminal_pair`. That check runs only on a call that is already failing.
@@ -86,7 +87,11 @@ export async function tripLookupFailure(
   const status = err.data?.status;
   const rejected =
     err.code === JsonRpcErrorCode.ValidationError ||
-    (typeof status === 'number' && status >= 400 && status < 500);
+    (typeof status === 'number' &&
+      status >= 400 &&
+      status < 500 &&
+      status !== 408 &&
+      status !== 429);
   if (!rejected) return err;
 
   const { arrivingTerminalId, deadlineAt, departingTerminalId, subject, tripDate } = lookup;

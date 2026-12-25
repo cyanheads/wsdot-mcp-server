@@ -105,7 +105,10 @@ export interface HighwayAlert {
 
 /** Raw road time point from upstream API. */
 export interface RawRoadTimePoint {
+  Description?: string | null;
   Direction?: string | null;
+  Latitude?: number | null;
+  Longitude?: number | null;
   MilePost?: number | null;
   RoadName?: string | null;
 }
@@ -127,7 +130,10 @@ export interface RawTravelTime {
 
 /** Normalized road time point. */
 export interface RoadTimePoint {
+  description?: string;
   direction?: string;
+  latitude?: number;
+  longitude?: number;
   milePost?: number;
   roadName?: string;
 }
@@ -181,6 +187,85 @@ export interface TollRate {
   tollRateInDollars?: number;
   travelDirection?: string;
   tripName?: string;
+}
+
+/**
+ * Raw trip-level toll entry returned by `GetTollTripRatesAsJson` and
+ * `GetTripRatesByDateAsJson`. Unlike `RawTollRate.CurrentToll` (cents), `Toll` here is already
+ * in US dollars.
+ */
+export interface RawTollTripRate {
+  /** Dynamic sign text (`"$1.00"`, `"FREE"`, or `""` when no rate is posted). */
+  Message?: string | null;
+  /** WCF `/Date(ms±offset)/` string for when the sign text last changed. */
+  MessageUpdateTime?: string | null;
+  /** Toll rate in US dollars. */
+  Toll?: number | null;
+  TripName?: string | null;
+}
+
+/**
+ * Raw version snapshot returned by `GetTollTripRatesAsJson` (single object) and
+ * `GetTripRatesByDateAsJson` (array of versions, newest first).
+ */
+export interface RawTollTripRateVersion {
+  /** WCF `/Date(ms±offset)/` string for when this rate version was set. */
+  LastUpdated?: string | null;
+  Trips?: RawTollTripRate[] | null;
+  Version?: number | null;
+}
+
+/** Outcome of the companion `GetTollTripRatesAsJson` sign-message read. */
+export type TollTripRatesStatus = { kind: 'read' } | { detail: string; kind: 'unavailable' };
+
+/** Result of `TrafficApiService.getTollRates`: current rates plus companion trip-rates status. */
+export interface TollRatesResult {
+  rates: TollRate[];
+  tripRates: TollTripRatesStatus;
+}
+
+/** Static route and endpoint metadata for one toll `TripName`, cached from `GetTollRatesAsJson`. */
+export interface TollTripMetadata {
+  readonly endLocationName?: string;
+  readonly startLocationName?: string;
+  readonly stateRoute?: string;
+  readonly travelDirection?: string;
+  readonly tripName: string;
+}
+
+/** One historical toll rate observation for a trip at a specific version snapshot. */
+export interface TollRateHistoryEntry {
+  endLocationName?: string;
+  message?: string;
+  setAt?: string;
+  setAtLocal?: string;
+  startLocationName?: string;
+  stateRoute?: string;
+  tollRateInDollars?: number;
+  travelDirection?: string;
+  tripName?: string;
+  version?: number;
+}
+
+/** Outcome of the cached `GetTollRatesAsJson` metadata read during a history query. */
+export type TollMetadataStatus = { kind: 'read' } | { detail: string; kind: 'unavailable' };
+
+/** Result of `TrafficApiService.getTollRateHistory` for one 1-hour upstream window. */
+export interface TollRateHistoryResult {
+  /** Normalized rows in the 1-hour window, sorted ascending by `setAt`, `version`, `tripName`. */
+  entries: TollRateHistoryEntry[];
+  /** Parsed start of the queried 1-hour window (epoch ms). */
+  fromMs: number;
+  /** Distinct bare route numbers known from cached metadata (for unmatched-route notices). */
+  knownRoutes: readonly string[];
+  /** Highest version `LastUpdated` timestamp seen in the window (epoch ms), when any version had one. */
+  latestSetAtMs?: number;
+  /** Whether static trip metadata was available for route/location enrichment. */
+  metadata: TollMetadataStatus;
+  /** Number of upstream version snapshots returned in the window. */
+  upstreamVersionCount: number;
+  /** End of the queried 1-hour window (`fromMs + 1 hour`, epoch ms). */
+  windowEndMs: number;
 }
 
 /** Raw border crossing location from upstream API. */

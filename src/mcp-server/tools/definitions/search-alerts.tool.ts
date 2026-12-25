@@ -17,8 +17,14 @@ import {
   withClampNotice,
   withContinuation,
 } from '@/mcp-server/tools/paging.js';
+import {
+  formatRoute,
+  parsedRouteMatchesRoad,
+  parseRouteFilter,
+} from '@/services/traffic/route-match.js';
 import { byIdThenContent } from '@/services/traffic/stable-order.js';
 import { getTrafficApiService } from '@/services/traffic/traffic-service.js';
+import { CALL_BUDGET_MS } from '@/services/wsdot-http.js';
 
 const LIMIT: PageLimitSpec = {
   tool: 'wsdot_search_alerts',
@@ -109,7 +115,7 @@ export const searchAlerts = tool('wsdot_search_alerts', {
       .max(MAX_FILTER_LENGTH)
       .optional()
       .describe(
-        'State route to filter by. Accepts natural forms — "I-90", "90", "090", "SR 520", "520" — matched case- and space-insensitively to the route number. A route-type prefix is compared only when both sides carry one, so "SR 26" never matches US 26 while a bare "26" matches either. Omit to include all routes.',
+        'State route to filter by. Accepts natural forms — "I-90", "90", "090", "SR 520", "520", "I-90E", "I-405NB" — or multiple routes separated by ",", ";", "/", "&", "and", or "or" (e.g. "I-5 and I-90"), matched case-, dash-, and space-insensitively to the route number. A route-type prefix is compared only when both sides carry one, so "SR 26" never matches US 26 while a bare "26" matches either. Any named route with zero matches is noted in notice. Omit to include all routes.',
       ),
     region: z
       .string()
@@ -213,6 +219,15 @@ export const searchAlerts = tool('wsdot_search_alerts', {
       thrownBy: 'service',
     },
     {
+      reason: 'retry_deadline_exceeded',
+      code: JsonRpcErrorCode.Timeout,
+      when: `The WSDOT Traffic API request did not finish within its ${CALL_BUDGET_MS / 1000}-second budget, retries included.`,
+      retryable: true,
+      recovery:
+        'Retry in 30 seconds. If the issue persists, check wsdot.wa.gov for service status.',
+      thrownBy: 'service',
+    },
+    {
       reason: 'invalid_access_code',
       code: JsonRpcErrorCode.ConfigurationError,
       when: 'WSDOT rejected the request because WSDOT_ACCESS_CODE is missing, invalid, or not registered.',
@@ -274,6 +289,24 @@ export const searchAlerts = tool('wsdot_search_alerts', {
     // reproducible once the rows are ordered here. Alerts with no alertId sort last.
     const matched = fetched.toSorted(byIdThenContent((a) => a.alertId));
 
+    const parsedRoute = stateRoute ? parseRouteFilter(stateRoute) : undefined;
+    const unmatchedRoutes =
+      parsedRoute && parsedRoute.routes.length > 1
+        ? parsedRoute.routes
+            .filter(
+              (route) =>
+                !matched.some((a) => {
+                  const start = a.startRoadwayLocation?.roadName;
+                  const end = a.endRoadwayLocation?.roadName;
+                  return (
+                    (start != null && parsedRouteMatchesRoad(route, start)) ||
+                    (end != null && parsedRouteMatchesRoad(route, end))
+                  );
+                }),
+            )
+            .map(formatRoute)
+        : [];
+
     // Page the full filtered set so structuredContent and content[] carry the identical
     // page (the service stays filter-only; paging is a tool-handler concern). totalCount
     // stays the full match count so the agent knows how much lies beyond this page.
@@ -293,8 +326,10 @@ export const searchAlerts = tool('wsdot_search_alerts', {
 
     if (totalCount === 0) {
       const hasFilters = Object.keys(appliedFilters).length > 0;
+      const unmatchedDetail =
+        unmatchedRoutes.length > 0 ? ` (no matches for ${unmatchedRoutes.join(', ')})` : '';
       const guidance = hasFilters
-        ? 'No alerts matched the applied filters. Try removing one or more filters to broaden results.'
+        ? `No alerts matched the applied filters${unmatchedDetail}. Try removing one or more filters to broaden results.`
         : 'No active highway alerts statewide at this time.';
       const categories = feedCategories.length
         ? ` Event categories in the statewide feed: ${feedCategories.join(', ')}.`
@@ -319,8 +354,13 @@ export const searchAlerts = tool('wsdot_search_alerts', {
           : pastEndCount > 1
             ? ` ${pastEndCount} alerts on this page have end times that have already passed. WSDOT still lists them in the feed.`
             : '';
+      const unmatchedNotice =
+        unmatchedRoutes.length > 0 ? ` No alerts matched ${unmatchedRoutes.join(', ')}.` : '';
       ctx.enrich.notice(
-        withClampNotice(withContinuation(`${shown}${pastEndNotice}`, nextOffset), page),
+        withClampNotice(
+          withContinuation(`${shown}${pastEndNotice}${unmatchedNotice}`, nextOffset),
+          page,
+        ),
       );
     }
 

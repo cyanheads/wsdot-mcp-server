@@ -1,0 +1,92 @@
+[
+  {
+    "VesselId": 27,
+    "Vessel": "Chelan",
+    "Departing": "Anacortes",
+    "Arriving": "Orcas",
+    "ScheduledDepart": "/Date(1797600600000-0800)/",
+    "ActualDepart": "/Date(1797600755000-0800)/",
+    "EstArrival": "/Date(1797603930000-0800)/",
+    "Date": "/Date(1797600600000-0800)/"
+  },
+  {
+    "VesselId": 27,
+    "Vessel": "Chelan",
+    "Departing": "Orcas",
+    "Arriving": "Shaw",
+    "ScheduledDepart": "/Date(1797605400000-0800)/",
+    "ActualDepart": "/Date(1797605400000-0800)/",
+    "EstArrival": "/Date(1797606188000-0800)/",
+    "Date": "/Date(1797605400000-0800)/"
+  },
+  {
+    "VesselId": 27,
+    "Vessel": "Chelan",
+    "Departing": "Shaw",
+    "Arriving": "Lopez",
+    "ScheduledDepart": "/Date(1797606300000-0800)/",
+    "ActualDepart": "/Date(1797606509000-0800)/",
+    "EstArrival": "/Date(1797607681000-0800)/",
+    "Date": "/Date(1797606300000-0800)/"
+  },
+  {
+    "VesselId": 27,
+    "Vessel": "Chelan",
+    "Departing": "Lopez",
+    "Arriving": "Anacortes",
+    "ScheduledDepart": "/Date(1797608100000-0800)/",
+    "ActualDepart": "/Date(1797608297000-0800)/",
+    "EstArrival": "/Date(1797610878000-0800)/",
+    "Date": "/Date(1797608100000-0800)/"
+  },
+  {
+    "VesselId": 27,
+    "Vessel": "Chelan",
+    "Departing": "Anacortes",
+    "Arriving": "Friday Harbor",
+    "ScheduledDepart": "/Date(1797612000000-0800)/",
+    "ActualDepart": "/Date(1797612000000-0800)/",
+    "EstArrival": "/Date(1797615931000-0800)/",
+    "Date": "/Date(1797612000000-0800)/"
+  },
+  {
+    "VesselId": 27,
+    "Vessel": "Chelan",
+    "Departing": "Friday Harbor",
+    "Arriving": "Anacortes",
+    "ScheduledDepart": "/Date(1797618000000-0800)/",
+    "ActualDepart": "/Date(1797618014000-0800)/",
+    "EstArrival": "/Date(1797622083000-0800)/",
+    "Date": "/Date(1797618000000-0800)/"
+  },
+  {
+    "VesselId": 27,
+    "Vessel": "Chelan",
+    "Departing": "Orcas",
+    "Arriving": "Anacortes",
+    "ScheduledDepart": "/Date(1797910200000-0800)/",
+    "ActualDepart": "/Date(1797910945000-0800)/",
+    "EstArrival": "/Date(1797914180000-0800)/",
+    "Date": "/Date(1797910200000-0800)/"
+  },
+  {
+    "VesselId": 28,
+    "Vessel": "Chelan",
+    "Departing": "Lopez",
+    "Arriving": null,
+    "ScheduledDepart": "/Date(1797910800000-0800)/",
+    "ActualDepart": "/Date(1797908147000-0800)/",
+    "EstArrival": null,
+    "Date": "/Date(1797910800000-0800)/"
+  },
+  {
+    "VesselId": 27,
+    "Vessel": "Chelan",
+    "Departing": "Anacortes",
+    "Arriving": "Shaw",
+    "ScheduledDepart": "/Date(1797914400000-0800)/",
+    "ActualDepart": "/Date(1797914827000-0800)/",
+    "EstArrival": "/Date(1797918668000-0800)/",
+    "Date": "/Date(1797914400000-0800)/"
+  }
+]

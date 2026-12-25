@@ -9,6 +9,7 @@ import {
   type ErrorContract,
   JsonRpcErrorCode,
   serviceUnavailable,
+  timeout,
 } from '@cyanheads/mcp-ts-core/errors';
 import { createMockContext, getEnrichment, runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,7 +37,7 @@ import { getTollRates } from '@/mcp-server/tools/definitions/get-toll-rates.tool
 import { getTravelTimes } from '@/mcp-server/tools/definitions/get-travel-times.tool.js';
 import { searchAlerts } from '@/mcp-server/tools/definitions/search-alerts.tool.js';
 import { searchCameras } from '@/mcp-server/tools/definitions/search-cameras.tool.js';
-import { formattedText, nth, wireError } from '../helpers/assertions.js';
+import { formattedText, nth, wireError, wireText } from '../helpers/assertions.js';
 import { describePaginationContract } from '../helpers/pagination.js';
 import { expectSubQuadratic } from '../helpers/timing.js';
 
@@ -66,9 +67,12 @@ describe('traffic tools — upstream failure contract', () => {
   ];
 
   for (const t of trafficTools) {
-    it(`${t.name} declares api_unavailable and invalid_access_code with distinct recovery`, () => {
+    it(`${t.name} declares api_unavailable, retry_deadline_exceeded, and invalid_access_code`, () => {
       const byReason = new Map<string, ErrorContract>(t.errors!.map((e) => [e.reason, e]));
       expect(byReason.get('api_unavailable')?.code).toBe(JsonRpcErrorCode.ServiceUnavailable);
+      expect(byReason.get('retry_deadline_exceeded')?.code).toBe(JsonRpcErrorCode.Timeout);
+      expect(byReason.get('retry_deadline_exceeded')?.retryable).toBe(true);
+      expect(byReason.get('retry_deadline_exceeded')?.thrownBy).toBe('service');
       expect(byReason.get('invalid_access_code')?.code).toBe(JsonRpcErrorCode.ConfigurationError);
       expect(byReason.get('invalid_access_code')?.retryable).toBe(false);
       expect(byReason.get('api_unavailable')?.recovery).not.toBe(
@@ -76,6 +80,25 @@ describe('traffic tools — upstream failure contract', () => {
       );
     });
   }
+
+  it('surfaces retry_deadline_exceeded with its recovery hint when a traffic call exceeds budget', async () => {
+    mockService.getMountainPasses.mockImplementation(() => {
+      throw timeout(
+        'WSDOT Traffic API request exceeded its 50000ms retry deadline after 3 attempts.',
+        {
+          reason: 'retry_deadline_exceeded',
+          deadlineMs: 50_000,
+        },
+      );
+    });
+    const error = wireError(await runToolContract(getMountainPasses, {}));
+    expect(error.code).toBe(JsonRpcErrorCode.Timeout);
+    expect(error.data).toMatchObject({
+      reason: 'retry_deadline_exceeded',
+      retryable: true,
+      recovery: { hint: expect.stringContaining('Retry in 30 seconds') },
+    });
+  });
 
   it('surfaces api_unavailable with its recovery hint when the service reports an outage', async () => {
     // Mirrors what TrafficApiService.fetchJson throws for a non-2xx: the reason only. The hint
@@ -932,22 +955,131 @@ describe('getTravelTimes — route designations', () => {
     expect(text).toContain(`> ${sc.notice}`);
   });
 
-  it('matches free text that leads with a route by the road names on that route', async () => {
-    // Not a designation, so the name match is a substring; the road names still carry I-5.
-    expect((await run('I-5 NB')).ids).toEqual([1, 3, 5, 6, 9, 11, 13, 14, 15]);
+  it('matches route-bearing direction filters on both endpoints and written routes (#73, #78)', async () => {
+    // Direction words do not narrow direction, and written designations ("I-5", "via 520") match too.
+    expect((await run('I-5 NB')).ids).toEqual([1, 3, 5, 6, 9, 11, 12, 13, 14, 15]);
   });
 
   it.each([
     // The direction word filters nothing: 13 and 14 run opposite ways between I-5 and I-405.
     { route: 'I-405 southbound', ids: [2, 4, 5, 6, 7, 13, 14] },
-    // Endpoints only: 5 writes "via 520" in its name but starts and ends off SR 520.
-    { route: 'SR 520 westbound', ids: [9] },
-  ])(
-    'matches free text "$route" by the endpoints on the route it writes: $ids',
-    async ({ route, ids }) => {
-      expect((await run(route)).ids).toEqual(ids);
-    },
-  );
+    // Written routes included: 5 writes "via 520" in its name.
+    { route: 'SR 520 westbound', ids: [5, 9] },
+    // Multi-route union and deduplication (#78).
+    { route: 'I-5, SR 520', ids: [1, 3, 5, 6, 9, 11, 12, 13, 14, 15] },
+    { route: 'I-5, I-5', ids: [1, 3, 5, 6, 9, 11, 12, 13, 14, 15] },
+    { route: 'I-5 and I-90', ids: [1, 3, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15] },
+    // Unicode dashes and spaced dashes (#80).
+    { route: 'Seattle\u2013Everett', ids: [1] },
+    { route: 'Seattle - Everett', ids: [1] },
+    { route: 'I\u20135', ids: [1, 3, 5, 6, 9, 11, 12, 13, 14, 15] },
+    // Full corridor name never widens to every written route in its name (#78).
+    { route: '020 SR14 and Cascade Pk to I-205 to I-5 and I-84 JCT', ids: [12] },
+  ])('matches "$route" to corridors $ids', async ({ route, ids }) => {
+    expect((await run(route)).ids).toEqual(ids);
+  });
+
+  it('rejects mid-number substring matches for digit-leading filters while matching whole street numbers', async () => {
+    mockService.getTravelTimes.mockResolvedValue([
+      {
+        travelTimeId: 67,
+        name: 'Auburn-Renton',
+        startPoint: { description: 'SR 167 @ 15th St NW in Auburn', roadName: '167' },
+        endPoint: { description: 'SR 167 @ I-405 in Renton', roadName: '167' },
+      },
+      {
+        travelTimeId: 340,
+        name: 'SR14 and 171st Ave to I-205 and I-84 JCT',
+        description: 'SR 14 at 192nd Ave in Vancouver to I-205 and I-84 JCT',
+        startPoint: { description: 'SR14 and 171st Ave in Vancouver', roadName: 'SR 14' },
+        endPoint: { description: 'I-205 and I-84 JCT in Portland', roadName: 'I-84' },
+      },
+      {
+        travelTimeId: 11,
+        name: 'I-5 SB and 159th to I-84JCT',
+        startPoint: { roadName: 'I-5' },
+        endPoint: { roadName: 'I-5' },
+      },
+    ]);
+    const idsFor = async (route: string) => {
+      const result = await runToolContract(getTravelTimes, { route });
+      return (result.structuredContent as { corridors: { travelTimeId: number }[] }).corridors.map(
+        (c) => c.travelTimeId,
+      );
+    };
+
+    expect(await idsFor('5th')).toEqual([]);
+    expect(await idsFor('2nd Ave')).toEqual([]);
+    expect(await idsFor('59th')).toEqual([]);
+    expect(await idsFor('15th St')).toEqual([67]);
+    expect(await idsFor('192nd Ave')).toEqual([340]);
+    expect(await idsFor('159th')).toEqual([11]);
+  });
+
+  it('matches endpoint descriptions and renders endpoint descriptions and coordinates on both surfaces (#73)', async () => {
+    mockService.getTravelTimes.mockResolvedValue([
+      {
+        travelTimeId: 55,
+        name: 'Bellevue-SR 522',
+        description: 'I-405 NB Bellevue to Bothell',
+        currentTimeInMinutes: 14,
+        averageTimeInMinutes: 12,
+        startPoint: {
+          description: 'I-405 @ NE 8th St in Bellevue',
+          roadName: '405',
+          direction: 'N',
+          milePost: 13.8,
+          latitude: 47.617,
+          longitude: -122.189,
+        },
+        endPoint: {
+          description: 'I-405 @ SR 522 in Bothell',
+          roadName: '405',
+          direction: 'N',
+          milePost: 23.01,
+          latitude: 47.76,
+        },
+      },
+    ]);
+    const result = await runToolContract(getTravelTimes, { route: 'Bothell' });
+    expect(result.structuredContent).toMatchObject({
+      totalCount: 1,
+      corridors: [
+        {
+          travelTimeId: 55,
+          startPoint: {
+            description: 'I-405 @ NE 8th St in Bellevue',
+            latitude: 47.617,
+            longitude: -122.189,
+          },
+          endPoint: {
+            description: 'I-405 @ SR 522 in Bothell',
+            latitude: 47.76,
+          },
+        },
+      ],
+    });
+    const text = wireText(result);
+    expect(text).toContain('**From:** 405 N MP 13.8 — I-405 @ NE 8th St in Bellevue');
+    expect(text).toContain('**From Coords:** 47.617, -122.189');
+    expect(text).toContain('**To:** 405 N MP 23.01 — I-405 @ SR 522 in Bothell');
+    expect(text).toContain('**To Coords:** 47.76, longitude not reported');
+  });
+
+  it('reports wrong-route-type guidance including name-only routes and partial multi-route filters (#85, #78)', async () => {
+    const sr26 = await run('SR 26');
+    expect(sr26.ids).toEqual([]);
+    expect(sr26.sc.notice).toBe(
+      'No corridors on SR 26. The feed lists that number as US 26 (2 corridors). Pass "US 26".',
+    );
+    expect(sr26.text).toContain('US 26 (2 corridors)');
+
+    const partial = await run('I-5, SR 205');
+    expect(partial.ids).toEqual([1, 3, 5, 6, 9, 11, 12, 13, 14, 15]);
+    expect(partial.sc.notice).toContain(
+      'No corridors on SR 205. The feed lists that number as I-205 (3 corridors). Pass "I-205".',
+    );
+  });
 
   it('describes designation matching by endpoints and written routes, naming only fed routes', () => {
     expect(getTravelTimes.description).toContain('"via 520"');
@@ -956,6 +1088,8 @@ describe('getTravelTimes — route designations', () => {
     expect(route).toContain('"via 520"');
     expect(route).toContain('"5" does not match I-405');
     expect(route).toContain('"1A"');
+    expect(route).toContain('endpoint descriptions');
+    expect(getTravelTimes.enrichment?.notice.description).toContain('SR 205');
   });
 
   it('describes free text that writes a route as matching that route’s endpoints in both directions', () => {
@@ -990,8 +1124,16 @@ describe('getTollRates', () => {
     timeUpdated: '2023-11-14T22:13:20.000Z',
   };
 
+  const tollResult = (
+    rates: unknown[],
+    tripRates: { kind: 'read' } | { kind: 'unavailable'; detail: string } = { kind: 'read' },
+  ) => ({
+    rates,
+    tripRates,
+  });
+
   it('returns all toll rates', async () => {
-    mockService.getTollRates.mockResolvedValue([rateFixture]);
+    mockService.getTollRates.mockResolvedValue(tollResult([rateFixture]));
     const ctx = createMockContext({ errors: getTollRates.errors });
     const input = getTollRates.input.parse({});
     const result = await getTollRates.handler(input, ctx);
@@ -1000,7 +1142,7 @@ describe('getTollRates', () => {
   });
 
   it('enriches with totalCount', async () => {
-    mockService.getTollRates.mockResolvedValue([rateFixture]);
+    mockService.getTollRates.mockResolvedValue(tollResult([rateFixture]));
     const ctx = createMockContext({ errors: getTollRates.errors });
     const input = getTollRates.input.parse({});
     await getTollRates.handler(input, ctx);
@@ -1013,8 +1155,21 @@ describe('getTollRates', () => {
     );
   });
 
+  it('enriches notice when trip-rate sign messages are unavailable (#77)', async () => {
+    mockService.getTollRates.mockResolvedValue(
+      tollResult([rateFixture], { kind: 'unavailable', detail: 'WSDOT answered HTTP 503' }),
+    );
+    const ctx = createMockContext({ errors: getTollRates.errors });
+    await getTollRates.handler(getTollRates.input.parse({}), ctx);
+    const enrichment = getEnrichment(ctx);
+    expect(enrichment.notice).toContain(
+      'Toll sign messages could not be read (WSDOT answered HTTP 503)',
+    );
+    expect(enrichment.notice).toContain('$0.00');
+  });
+
   it('enriches notice when no rates returned', async () => {
-    mockService.getTollRates.mockResolvedValue([]);
+    mockService.getTollRates.mockResolvedValue(tollResult([]));
     const ctx = createMockContext({ errors: getTollRates.errors });
     const input = getTollRates.input.parse({});
     await getTollRates.handler(input, ctx);
@@ -1024,15 +1179,15 @@ describe('getTollRates', () => {
   });
 
   it('returns empty rates list', async () => {
-    mockService.getTollRates.mockResolvedValue([]);
+    mockService.getTollRates.mockResolvedValue(tollResult([]));
     const ctx = createMockContext({ errors: getTollRates.errors });
     const input = getTollRates.input.parse({});
     const result = await getTollRates.handler(input, ctx);
     expect(result.rates).toHaveLength(0);
   });
 
-  it('formats rates with key fields', () => {
-    const output = { rates: [rateFixture] };
+  it('formats rates with key fields and renders omitted rates as Not available', () => {
+    const output = { rates: [rateFixture, { tripName: '167tp01898', stateRoute: '167' }] };
     const blocks = getTollRates.format!(output);
     const text = (blocks[0] as { text: string }).text;
     expect(text).toContain('099tp03060');
@@ -1042,6 +1197,7 @@ describe('getTollRates', () => {
     expect(text).toContain('NB S Portal');
     expect(text).toContain('Direction');
     expect(text).toContain('S'); // travelDirection
+    expect(text).toContain('**Rate:** Not available');
   });
 
   it('formats empty rates list', () => {
@@ -1054,7 +1210,8 @@ describe('getTollRates', () => {
 describePaginationContract({
   tool: getTollRates,
   createContext: () => createMockContext({ errors: getTollRates.errors }),
-  stubRows: (rows) => mockService.getTollRates.mockResolvedValue(rows),
+  stubRows: (rows) =>
+    mockService.getTollRates.mockResolvedValue({ rates: rows, tripRates: { kind: 'read' } }),
   makeRows: (count) =>
     Array.from({ length: count }, (_, i) => ({
       tripName: `Trip ${pad(i)}`,
@@ -1083,7 +1240,6 @@ describe('getBorderWaits', () => {
       description: 'I-5 General Purpose',
       roadName: '005',
       direction: 'N',
-      milePost: 0,
       latitude: 49.002,
       longitude: -122.755,
     },
@@ -1127,7 +1283,7 @@ describe('getBorderWaits', () => {
     expect(result.crossings).toHaveLength(0);
   });
 
-  it('formats crossings with key fields', () => {
+  it('formats crossings with key fields and omits Milepost when absent while rendering non-zero values (#82)', () => {
     const output = { crossings: [crossingFixture] };
     const blocks = getBorderWaits.format!(output);
     const text = (blocks[0] as { text: string }).text;
@@ -1137,6 +1293,14 @@ describe('getBorderWaits', () => {
     expect(text).toContain('005'); // roadName
     expect(text).toContain('49.002');
     expect(text).toContain('-122.755');
+    expect(text).not.toContain('**Milepost:**');
+
+    const withMp = getBorderWaits.format!({
+      crossings: [
+        { ...crossingFixture, location: { ...crossingFixture.location, milePost: 276.5 } },
+      ],
+    });
+    expect((withMp[0] as { text: string }).text).toContain('**Milepost:** 276.5');
   });
 
   it('shows "Not available" when wait time is missing', () => {
@@ -1389,6 +1553,30 @@ describe('searchCameras', () => {
       ctx,
     );
   });
+
+  it('qualifies wrong-route-type notice with statewide wording only when secondary filters are active', async () => {
+    const wrongTypeRoutes = [
+      { requested: 'SR 101', posted: [{ designation: 'US 101', count: 15 }] },
+    ];
+    mockService.searchCameras.mockResolvedValue({ cameras: [], wrongTypeRoutes });
+
+    const routeOnly = await runToolContract(searchCameras, { stateRoute: 'SR 101' });
+    expect((routeOnly.structuredContent as { notice: string }).notice).toBe(
+      'No cameras on SR 101. The feed lists that number as US 101 (15 cameras). Pass "US 101".',
+    );
+
+    for (const extra of [
+      { region: 'NW' },
+      { startMilepost: 10 },
+      { endMilepost: 50 },
+      { titleContains: 'Olympia' },
+    ]) {
+      const withExtra = await runToolContract(searchCameras, { stateRoute: 'SR 101', ...extra });
+      expect((withExtra.structuredContent as { notice: string }).notice).toBe(
+        'No cameras on SR 101. The feed lists that number statewide as US 101 (15 cameras). Pass "US 101" (and broaden other filters if none match).',
+      );
+    }
+  });
 });
 
 describe('searchCameras — page windows are reproducible across upstream row orders', () => {
@@ -1498,6 +1686,12 @@ describe('traffic format() parity — one-sided and partial values', () => {
       expect(description).toMatch(/SR 543 adds truck and FAST truck lanes/);
       expect(description).toContain('eleven entries in crossings[], one per lane');
       expect(description).not.toMatch(/no current data is omitted/);
+      expect(description).toMatch(/northbound.*Canada.*not US-bound/i);
+      const crossing = getBorderWaits.output.shape.crossings.element.shape;
+      expect(crossing.waitTimeInMinutes.description).toMatch(/northbound.*Canada.*not US-bound/i);
+      expect(crossing.location.unwrap().shape.milePost.description).toMatch(
+        /placeholder.*omitted/i,
+      );
     });
   });
 
@@ -1608,8 +1802,14 @@ describe('traffic format() parity — one-sided and partial values', () => {
       expect(text).toContain('**End Coords:** latitude not reported, -122.3387');
     });
 
-    it('lists the facilities the feed returns and drops the ones it does not', () => {
+    it('lists all five tolled facilities with common labels, dynamic-pricing caveats, and drops unserved routes (#72)', () => {
+      expect(getTollRates.description).toContain('SR 99 (WSDOT Tunnel)');
+      expect(getTollRates.description).toContain('SR 167 HOT Lanes');
+      expect(getTollRates.description).toContain('I-405 Express Lanes');
       expect(getTollRates.description).toContain('SR 509');
+      expect(getTollRates.description).toContain('SR 520 Bridge');
+      expect(getTollRates.description).toMatch(/time-banded/i);
+      expect(getTollRates.description).toMatch(/change dynamically with traffic/i);
       expect(getTollRates.description).not.toContain('I-90');
     });
   });
@@ -1864,16 +2064,9 @@ const alertFeed = [
   },
 ];
 
-/** The text of a contract result's single text block. */
-function wireText(result: Awaited<ReturnType<typeof runToolContract>>): string {
-  return result.content
-    .map((block) => ('text' in block && typeof block.text === 'string' ? block.text : ''))
-    .join('\n');
-}
-
 describe('unfiltered calls — pinned wire output', () => {
   it('wsdot_get_toll_rates preserves feed rows and labels endpoints and direction codes', async () => {
-    mockService.getTollRates.mockResolvedValue(tollFeed);
+    mockService.getTollRates.mockResolvedValue({ rates: tollFeed, tripRates: { kind: 'read' } });
     const result = await runToolContract(getTollRates, {});
     expect(result.isError).toBeFalsy();
     expect(result.structuredContent).toMatchInlineSnapshot(`
@@ -2534,7 +2727,9 @@ describe('wsdot_get_toll_rates stateRoute filter', () => {
   const tripsOf = (result: Awaited<ReturnType<typeof runToolContract>>) =>
     (result.structuredContent as { rates: { tripName?: string }[] }).rates.map((r) => r.tripName);
 
-  beforeEach(() => mockService.getTollRates.mockResolvedValue(tollFeed));
+  beforeEach(() =>
+    mockService.getTollRates.mockResolvedValue({ rates: tollFeed, tripRates: { kind: 'read' } }),
+  );
 
   it.each(['SR 520', '520', '0520', 'sr520', 'SR-520', ' SR 520 '])(
     '%j returns exactly the SR 520 rows',
@@ -2589,11 +2784,14 @@ describe('wsdot_get_toll_rates stateRoute filter', () => {
   );
 
   it('lists each tolled route once when the feed pads one route two ways', async () => {
-    mockService.getTollRates.mockResolvedValue([
-      { tripName: '099tp03268', stateRoute: '099' },
-      { tripName: '99tp03060', stateRoute: '99' },
-      { tripName: '520tp00422', stateRoute: '520' },
-    ]);
+    mockService.getTollRates.mockResolvedValue({
+      rates: [
+        { tripName: '099tp03268', stateRoute: '099' },
+        { tripName: '99tp03060', stateRoute: '99' },
+        { tripName: '520tp00422', stateRoute: '520' },
+      ],
+      tripRates: { kind: 'read' },
+    });
     const result = await runToolContract(getTollRates, { stateRoute: 'SR 2' });
     const sc = result.structuredContent as { notice: string };
     expect(sc.notice).toContain('The feed carries tolls on SR 99, SR 520 —');
@@ -2638,7 +2836,9 @@ describe('wsdot_get_toll_rates stateRoute filter', () => {
     }));
     const sr167 = bigFeed.filter((r) => r.stateRoute === '167').map((r) => r.startMilepost);
 
-    beforeEach(() => mockService.getTollRates.mockResolvedValue(bigFeed));
+    beforeEach(() =>
+      mockService.getTollRates.mockResolvedValue({ rates: bigFeed, tripRates: { kind: 'read' } }),
+    );
 
     const page = async (input: object) => {
       const result = await runToolContract(getTollRates, { stateRoute: 'SR 167', ...input });
@@ -2678,6 +2878,20 @@ describe('wsdot_get_toll_rates stateRoute filter', () => {
       expect(markers).toEqual([]);
       expect(sc.notice).toContain('Offset 80 is past the end of 80');
     });
+  });
+
+  it('handles multi-route toll filters, deduplicates repeated routes, and notes unmatched routes on partial matches (#78)', async () => {
+    const partial = await runToolContract(getTollRates, { stateRoute: 'I-5, SR 520' });
+    expect(tripsOf(partial)).toEqual(['520tp00422', '520tp00421']);
+    expect((partial.structuredContent as { notice: string }).notice).toContain(
+      'No tolled facility on I-5. The feed carries tolls on SR 99, SR 167, I-405, SR 509, SR 520.',
+    );
+
+    const dup = await runToolContract(getTollRates, { stateRoute: 'I-405, I-405' });
+    expect(tripsOf(dup)).toEqual(['405tp01351', '405tp02718']);
+    expect((dup.structuredContent as { notice: string }).notice).not.toContain(
+      'No tolled facility',
+    );
   });
 
   it('describes the input forms, the bare output value, and the fixed direction codes', () => {
@@ -2850,6 +3064,31 @@ describe('wsdot_search_cameras titleContains', () => {
       expect(text.match(/^### /gm)?.length).toBe(2);
       for (const id of ids) expect(text).toContain(`**ID:** ${id}`);
       expect(text).toContain('- **Title contains:** hyak');
+    });
+  });
+
+  it('folds Unicode dashes in titleContains and camera titles while preserving original strings (#80)', async () => {
+    mockService.searchCameras.mockResolvedValue({
+      cameras: [
+        {
+          cameraId: 9840,
+          title: 'Ed Carlson Memorial \u2013 S Lewis County Airport',
+          roadName: 'Airports',
+        },
+        { cameraId: 1001, title: 'I-5 at MP 167: Mercer St', roadName: 'I-5' },
+      ],
+    });
+    const lewis = await runToolContract(searchCameras, { titleContains: 'Memorial - S Lewis' });
+    expect(idsOf(lewis)).toEqual([9840]);
+    expect(lewis.structuredContent).toMatchObject({
+      cameras: [{ title: 'Ed Carlson Memorial \u2013 S Lewis County Airport' }],
+      appliedFilters: { titleContains: 'Memorial - S Lewis' },
+    });
+
+    const mercer = await runToolContract(searchCameras, { titleContains: 'I\u20115 Mercer' });
+    expect(idsOf(mercer)).toEqual([1001]);
+    expect(mercer.structuredContent).toMatchObject({
+      appliedFilters: { titleContains: 'I\u20115 Mercer' },
     });
   });
 

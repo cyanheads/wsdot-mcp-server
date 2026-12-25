@@ -1,0 +1,1730 @@
+[
+  {
+    "LastUpdated": "\/Date(1798125279000-0800)\/",
+    "Trips": [
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125255000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02251"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02350"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02782"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02174"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01880"
+      },
+      {
+        "Message": "$6.90",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 6.9,
+        "TripName": "520tp00422"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01284"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125254000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01587"
+      },
+      {
+        "Message": "",
+        "MessageUpdateTime": "\/Date(1798125349010-0800)\/",
+        "Toll": 0.0,
+        "TripName": "509tp02051"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp00793"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125254000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01586"
+      },
+      {
+        "Message": "$3.80",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 3.8,
+        "TripName": "509tp02093"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp00792"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02526"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125254000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02897"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01476"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125254000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01370"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01559"
+      },
+      {
+        "Message": "",
+        "MessageUpdateTime": "\/Date(1798125349010-0800)\/",
+        "Toll": 0.0,
+        "TripName": "509tp02050"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01100"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125255000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01641"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02027"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125255000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02250"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02349"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125255000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02614"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02260"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125255000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02613"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02567"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125255000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02067"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125254000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02898"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01475"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125255000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02752"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125254000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02896"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01653"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125254000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01585"
+      },
+      {
+        "Message": "$1.80",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.8,
+        "TripName": "509tp02092"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp00791"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125255000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02162"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02348"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125255000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02252"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02565"
+      },
+      {
+        "Message": "$3.85",
+        "MessageUpdateTime": "\/Date(1798125252000-0800)\/",
+        "Toll": 3.85,
+        "TripName": "099tp03060"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01102"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125255000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01879"
+      },
+      {
+        "Message": "$4.90",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 4.9,
+        "TripName": "520tp00421"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01283"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125255000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02612"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02566"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01926"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02194"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125254000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01371"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01320"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02783"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01885"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125255000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01353"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125254000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01737"
+      },
+      {
+        "Message": "$1.85",
+        "MessageUpdateTime": "\/Date(1798125252000-0800)\/",
+        "Toll": 1.85,
+        "TripName": "099tp03268"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01101"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125255000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02161"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02196"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125254000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02066"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02195"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02784"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01654"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02028"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125255000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01351"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01887"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125255000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01352"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01886"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125254000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01369"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798125253000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01736"
+      }
+    ],
+    "Version": 500221
+  },
+  {
+    "LastUpdated": "\/Date(1798124980000-0800)\/",
+    "Trips": [
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124955000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02612"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02566"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124955000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02250"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02349"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124955000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01352"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01886"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124956000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02783"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01885"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01587"
+      },
+      {
+        "Message": "",
+        "MessageUpdateTime": "\/Date(1798125052400-0800)\/",
+        "Toll": 0.0,
+        "TripName": "509tp02051"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp00793"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124955000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02162"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02348"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124955000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02161"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02196"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124955000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02028"
+      },
+      {
+        "Message": "$3.85",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 3.85,
+        "TripName": "099tp03060"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01102"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124955000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02613"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02567"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124955000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01880"
+      },
+      {
+        "Message": "$6.90",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 6.9,
+        "TripName": "520tp00422"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01284"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01370"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01559"
+      },
+      {
+        "Message": "",
+        "MessageUpdateTime": "\/Date(1798125052400-0800)\/",
+        "Toll": 0.0,
+        "TripName": "509tp02050"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01100"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01369"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124955000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01736"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01586"
+      },
+      {
+        "Message": "$3.80",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 3.8,
+        "TripName": "509tp02093"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp00792"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124955000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01353"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124956000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01737"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124955000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02252"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02565"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124956000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02782"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02174"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01371"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01320"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01585"
+      },
+      {
+        "Message": "$1.80",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.8,
+        "TripName": "509tp02092"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp00791"
+      },
+      {
+        "Message": "$1.85",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.85,
+        "TripName": "099tp03268"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01101"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124955000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02251"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02350"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02066"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02195"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124955000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01879"
+      },
+      {
+        "Message": "$4.90",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 4.9,
+        "TripName": "520tp00421"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01283"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124957000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02067"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02898"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01475"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124956000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02526"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02897"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01476"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124955000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02614"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02260"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124955000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01351"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01887"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124956000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02784"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01654"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124955000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01641"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02027"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124955000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02752"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02896"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01653"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124956000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01926"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124954000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02194"
+      }
+    ],
+    "Version": 500220
+  },
+  {
+    "LastUpdated": "\/Date(1798124681000-0800)\/",
+    "Trips": [
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124656000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02784"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01654"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01587"
+      },
+      {
+        "Message": "",
+        "MessageUpdateTime": "\/Date(1798124764493-0800)\/",
+        "Toll": 0.0,
+        "TripName": "509tp02051"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp00793"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124656000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02783"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01885"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01353"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124656000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01737"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124657000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01371"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01320"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02752"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02896"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01653"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01352"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01886"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02250"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02349"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124657000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01370"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01559"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01880"
+      },
+      {
+        "Message": "$6.90",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 6.9,
+        "TripName": "520tp00422"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01284"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124657000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01369"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01736"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01879"
+      },
+      {
+        "Message": "$4.90",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 4.9,
+        "TripName": "520tp00421"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01283"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02251"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02350"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01586"
+      },
+      {
+        "Message": "$3.80",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 3.8,
+        "TripName": "509tp02093"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp00792"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124656000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01926"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02194"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02028"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02162"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02348"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02252"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02565"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01585"
+      },
+      {
+        "Message": "$1.80",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.8,
+        "TripName": "509tp02092"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp00791"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02612"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02566"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124656000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02526"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02897"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01476"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02067"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02898"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01475"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02614"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02260"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02613"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02567"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02161"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02196"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124656000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02782"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02174"
+      },
+      {
+        "Message": "$1.85",
+        "MessageUpdateTime": "\/Date(1798124654000-0800)\/",
+        "Toll": 1.85,
+        "TripName": "099tp03268"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01101"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124657000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02066"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02195"
+      },
+      {
+        "Message": "$3.85",
+        "MessageUpdateTime": "\/Date(1798124654000-0800)\/",
+        "Toll": 3.85,
+        "TripName": "099tp03060"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01102"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01641"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02027"
+      },
+      {
+        "Message": "",
+        "MessageUpdateTime": "\/Date(1798124764493-0800)\/",
+        "Toll": 0.0,
+        "TripName": "509tp02050"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01100"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01351"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124655000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01887"
+      }
+    ],
+    "Version": 500219
+  },
+  {
+    "LastUpdated": "\/Date(1798124438000-0800)\/",
+    "Trips": [
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124415000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02612"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02566"
+      },
+      {
+        "Message": "$1.85",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.85,
+        "TripName": "099tp03268"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01101"
+      },
+      {
+        "Message": "",
+        "MessageUpdateTime": "\/Date(1798124468737-0800)\/",
+        "Toll": 0.0,
+        "TripName": "509tp02050"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01100"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02067"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02898"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01475"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124415000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02752"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02896"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01653"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124415000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02613"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02567"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124415000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01353"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124415000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01737"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124415000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01880"
+      },
+      {
+        "Message": "$6.90",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 6.9,
+        "TripName": "520tp00422"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01284"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124415000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01879"
+      },
+      {
+        "Message": "$4.90",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 4.9,
+        "TripName": "520tp00421"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01283"
+      },
+      {
+        "Message": "$3.85",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 3.85,
+        "TripName": "099tp03060"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01102"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02028"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01585"
+      },
+      {
+        "Message": "$1.80",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.8,
+        "TripName": "509tp02092"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp00791"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01370"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01559"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02066"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02195"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124416000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01926"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02194"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124415000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02162"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02348"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01371"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01320"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01369"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01736"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01587"
+      },
+      {
+        "Message": "",
+        "MessageUpdateTime": "\/Date(1798124468737-0800)\/",
+        "Toll": 0.0,
+        "TripName": "509tp02051"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp00793"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124415000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01351"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01887"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124415000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02250"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02349"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124416000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02784"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01654"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124415000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02161"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02196"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124416000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02782"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02174"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02526"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02897"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01476"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124415000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02614"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02260"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124415000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02251"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02350"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124415000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01641"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02027"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124415000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02252"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp02565"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01586"
+      },
+      {
+        "Message": "$3.80",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 3.8,
+        "TripName": "509tp02093"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124414000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp00792"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124416000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp02783"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01885"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124415000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "405tp01352"
+      },
+      {
+        "Message": "$1.00",
+        "MessageUpdateTime": "\/Date(1798124413000-0800)\/",
+        "Toll": 1.0,
+        "TripName": "167tp01886"
+      }
+    ],
+    "Version": 500218
+  }
+]

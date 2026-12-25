@@ -9,10 +9,15 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   decodeWcfDate,
+  formatPacificIso,
+  formatWsdotPacificDateTime,
+  isWcfMinValue,
+  parsePacificDateTime,
   toPacificTime,
   wcfDateField,
   wcfDateFieldWithLocal,
 } from '@/services/wcf-date.js';
+import { expectSubQuadratic } from '../helpers/timing.js';
 
 describe('decodeWcfDate', () => {
   it('decodes a WCF date with a timezone offset to ISO 8601 UTC', () => {
@@ -171,4 +176,189 @@ describe('wcfDateFieldWithLocal', () => {
   it('gives a passed-through value that is not an instant no sibling', () => {
     expect(wcfDateFieldWithLocal('departureTime', '6:00 AM')).toEqual({ departureTime: '6:00 AM' });
   });
+});
+
+describe('isWcfMinValue', () => {
+  it.each([
+    '/Date(-62135568000000-0800)/',
+    ' /Date(-62135568000000-0800)/ ',
+    '/Date(-62135568000000)/',
+    '/Date(-2209075200000-0800)/', // 1899-12-31
+  ])('returns true for pre-1900 WCF sentinel %j', (raw) => {
+    expect(isWcfMinValue(raw)).toBe(true);
+  });
+
+  it.each([
+    null,
+    undefined,
+    '',
+    '   ',
+    '/Date(1798186487144-0800)/',
+    '/Date(-2208988800000)/', // 1900-01-01T00:00:00.000Z
+    '2026-12-24T07:00:00Z',
+    'not-a-date',
+    '/Date(99999999999999999999)/',
+  ])('returns false for non-sentinel or absent value %j', (raw) => {
+    expect(isWcfMinValue(raw)).toBe(false);
+  });
+});
+
+describe('parsePacificDateTime, formatWsdotPacificDateTime, and formatPacificIso', () => {
+  const PARSE_CASES = [
+    // Zoneless PST and PDT
+    [
+      '2026-12-24T07:00',
+      Date.parse('2026-12-24T15:00:00.000Z'),
+      '12/24/2026 07:00:00',
+      '2026-12-24T07:00:00-08:00',
+    ],
+    [
+      '2026-12-24 07:00:38',
+      Date.parse('2026-12-24T15:00:38.000Z'),
+      '12/24/2026 07:00:38',
+      '2026-12-24T07:00:38-08:00',
+    ],
+    [
+      '2026-07-15T07:00',
+      Date.parse('2026-07-15T14:00:00.000Z'),
+      '07/15/2026 07:00:00',
+      '2026-07-15T07:00:00-07:00',
+    ],
+    // Date-only → Pacific midnight
+    [
+      '2026-12-24',
+      Date.parse('2026-12-24T08:00:00.000Z'),
+      '12/24/2026 00:00:00',
+      '2026-12-24T00:00:00-08:00',
+    ],
+    [
+      '2026-07-15',
+      Date.parse('2026-07-15T07:00:00.000Z'),
+      '07/15/2026 00:00:00',
+      '2026-07-15T00:00:00-07:00',
+    ],
+    // Explicit UTC Z and offsets converted to Pacific wall clock
+    [
+      '2026-12-24T15:00:00Z',
+      Date.parse('2026-12-24T15:00:00.000Z'),
+      '12/24/2026 07:00:00',
+      '2026-12-24T07:00:00-08:00',
+    ],
+    [
+      '2026-12-24T10:00:00-05:00',
+      Date.parse('2026-12-24T15:00:00.000Z'),
+      '12/24/2026 07:00:00',
+      '2026-12-24T07:00:00-08:00',
+    ],
+    [
+      '2026-12-24T07:00:38-0800',
+      Date.parse('2026-12-24T15:00:38.000Z'),
+      '12/24/2026 07:00:38',
+      '2026-12-24T07:00:38-08:00',
+    ],
+    [
+      '2026-07-15T14:00:00.250Z',
+      Date.parse('2026-07-15T14:00:00.250Z'),
+      '07/15/2026 07:00:00',
+      '2026-07-15T07:00:00-07:00',
+    ],
+    // DST fall-back ambiguous hour: zoneless picks first (PDT) occurrence; explicit -08:00 picks second
+    [
+      '2026-11-01T01:30',
+      Date.parse('2026-11-01T08:30:00.000Z'),
+      '11/01/2026 01:30:00',
+      '2026-11-01T01:30:00-07:00',
+    ],
+    [
+      '2026-11-01T01:30:00-08:00',
+      Date.parse('2026-11-01T09:30:00.000Z'),
+      '11/01/2026 01:30:00',
+      '2026-11-01T01:30:00-08:00',
+    ],
+    // DST spring-forward nonexistent gap hour advances into PDT
+    [
+      '2027-03-14T02:30',
+      Date.parse('2027-03-14T10:30:00.000Z'),
+      '03/14/2027 03:30:00',
+      '2027-03-14T03:30:00-07:00',
+    ],
+    // Leap day
+    [
+      '2024-02-29T12:00',
+      Date.parse('2024-02-29T20:00:00.000Z'),
+      '02/29/2024 12:00:00',
+      '2024-02-29T12:00:00-08:00',
+    ],
+  ] as const;
+
+  it.each(PARSE_CASES)(
+    'parses %s to exact instant and Pacific strings',
+    (input, expectedMs, wsdot, iso) => {
+      const ms = parsePacificDateTime(input);
+      expect(ms).toBe(expectedMs);
+      expect(formatWsdotPacificDateTime(ms!)).toBe(wsdot);
+      expect(formatPacificIso(ms!)).toBe(iso);
+      // Round-tripping formatPacificIso back into parsePacificDateTime recovers the second-aligned instant
+      expect(parsePacificDateTime(iso)).toBe(Math.floor(expectedMs / 1000) * 1000);
+    },
+  );
+
+  describe.each(['UTC', 'Asia/Tokyo'])('independent of process TZ=%s', (zone) => {
+    let saved: string | undefined;
+
+    beforeEach(() => {
+      saved = process.env.TZ;
+      process.env.TZ = zone;
+    });
+
+    afterEach(() => {
+      if (saved === undefined) delete process.env.TZ;
+      else process.env.TZ = saved;
+    });
+
+    it.each(PARSE_CASES)('still parses %s identically', (input, expectedMs, wsdot, iso) => {
+      const ms = parsePacificDateTime(input);
+      expect(ms).toBe(expectedMs);
+      expect(formatWsdotPacificDateTime(ms!)).toBe(wsdot);
+      expect(formatPacificIso(ms!)).toBe(iso);
+    });
+  });
+
+  it.each([
+    '',
+    '   ',
+    'not-a-date',
+    '12/24/2026 07:00',
+    '2026-02-29T07:00', // non-leap year
+    '2026-02-30T07:00',
+    '2026-04-31T07:00',
+    '2026-13-01T07:00',
+    '2026-00-10T07:00',
+    '2026-01-00T07:00',
+    '2026-12-24T24:00',
+    '2026-12-24T25:00',
+    '2026-12-24T07:60',
+    '2026-12-24T07:00:60',
+    '2026-12-24T07:00:00+25:00',
+    '2026-12-24T07:00:00-08:60',
+    '1899-12-31T07:00',
+    '0001-01-01T00:00',
+    '2026-12-24T07:00extra',
+  ])('rejects invalid input %j', (bad) => {
+    expect(parsePacificDateTime(bad)).toBeUndefined();
+  });
+
+  it.each([
+    ['repeated prefix', (n: number) => `${'2026-12-24T'.repeat(Math.ceil(n / 11)).slice(0, n)}`],
+    ['nested digits', (n: number) => `2026-12-24T07:00:00.${'9'.repeat(n)}Z`],
+    ['overlapping separators', (n: number) => `${'2026-'.repeat(Math.ceil(n / 5)).slice(0, n)}`],
+    ['long line ending in newline + y', (n: number) => `${'2'.repeat(n)}\ny`],
+    ['line breaks throughout', (n: number) => '  \r\n'.repeat(Math.ceil(n / 4)).slice(0, n)],
+  ])(
+    'stays linear on worst-case input (%s)',
+    (_label, build) => {
+      expectSubQuadratic(build, (s) => parsePacificDateTime(s));
+    },
+    0,
+  );
 });

@@ -20,9 +20,17 @@ vi.mock('@/config/server-config.js', () => ({
   getServerConfig: () => ({ accessCode: 'test-access-code' }),
 }));
 
-// Mock withRetry to execute the wrapped function immediately (no retries)
+// Mock withRetry to execute the wrapped function immediately (no retries), forwarding
+// signal and deadlineMs so the shared deadline and timeout boundary are still exercised.
 vi.mock('@cyanheads/mcp-ts-core/utils', () => ({
-  withRetry: (fn: () => Promise<unknown>) => fn(),
+  withRetry: (
+    fn: (attempt: { signal: AbortSignal; remainingMs: number }) => Promise<unknown>,
+    options?: { signal?: AbortSignal; deadlineMs?: number },
+  ) =>
+    fn({
+      signal: options?.signal ?? new AbortController().signal,
+      remainingMs: options?.deadlineMs ?? Number.POSITIVE_INFINITY,
+    }),
 }));
 
 import { type CameraSearchParams, TrafficApiService } from '@/services/traffic/traffic-service.js';
@@ -381,6 +389,43 @@ describe('TrafficApiService — alert normalization', () => {
     expect(alerts.map((a) => a.alertId)).toEqual([7]);
   });
 
+  it('matches multi-route stateRoute filters and WSDOT spur/direction suffixes (#78, #79)', async () => {
+    const raw = [
+      { AlertID: 1, StartRoadwayLocation: { RoadName: '005', MilePost: 165 } },
+      { AlertID: 2, StartRoadwayLocation: { RoadName: '090', MilePost: 30 } },
+      { AlertID: 3, StartRoadwayLocation: { RoadName: '510SPYELMLP', MilePost: 10 } },
+      { AlertID: 4, StartRoadwayLocation: { RoadName: '405', MilePost: 12 } },
+    ];
+    mockFetch.mockResolvedValue(makeResponse(raw));
+    const multi = await svc.searchAlerts({ stateRoute: 'I-5 and I-90' }, createMockContext());
+    expect(multi.alerts.map((a) => a.alertId)).toEqual([1, 2]);
+
+    mockFetch.mockResolvedValue(makeResponse(raw));
+    const spur = await svc.searchAlerts({ stateRoute: 'SR 510' }, createMockContext());
+    expect(spur.alerts.map((a) => a.alertId)).toEqual([3]);
+
+    mockFetch.mockResolvedValue(makeResponse(raw));
+    const dir = await svc.searchAlerts({ stateRoute: 'I-405NB' }, createMockContext());
+    expect(dir.alerts.map((a) => a.alertId)).toEqual([4]);
+  });
+
+  it('preserves alert milePost: 0 when coordinates are non-zero (#82)', async () => {
+    const raw = [
+      {
+        AlertID: 731191,
+        StartRoadwayLocation: {
+          RoadName: '006',
+          MilePost: 0,
+          Latitude: 46.662,
+          Longitude: -123.726,
+        },
+      },
+    ];
+    mockFetch.mockResolvedValue(makeResponse(raw));
+    const alert = nth((await svc.searchAlerts({}, createMockContext())).alerts);
+    expect(alert.startRoadwayLocation?.milePost).toBe(0);
+  });
+
   it('filters alerts by region client-side (case-insensitive)', async () => {
     const raw = [
       { AlertID: 1, Region: 'Northwest' },
@@ -556,8 +601,22 @@ describe('TrafficApiService — travel time normalization', () => {
         AverageTime: 12,
         TimeUpdated: '/Date(1700000000000-0800)/',
         Distance: 6.2,
-        StartPoint: { RoadName: 'I-5', Direction: 'N', MilePost: 168 },
-        EndPoint: { RoadName: 'I-5', Direction: 'N', MilePost: 174 },
+        StartPoint: {
+          Description: 'I-5 NB at Northgate',
+          RoadName: 'I-5',
+          Direction: 'N',
+          MilePost: 168,
+          Latitude: 47.708,
+          Longitude: -122.327,
+        },
+        EndPoint: {
+          Description: 'I-5 NB at Downtown Seattle',
+          RoadName: 'I-5',
+          Direction: 'N',
+          MilePost: 174,
+          Latitude: 47.611,
+          Longitude: -122.328,
+        },
       },
     ];
     mockFetch.mockResolvedValue(makeResponse(raw));
@@ -571,9 +630,60 @@ describe('TrafficApiService — travel time normalization', () => {
     expect(t.currentTimeInMinutes).toBe(18);
     expect(t.averageTimeInMinutes).toBe(12);
     expect(t.distanceInMiles).toBe(6.2);
-    expect(t.startPoint?.roadName).toBe('I-5');
-    expect(t.endPoint?.milePost).toBe(174);
+    expect(t.startPoint).toEqual({
+      description: 'I-5 NB at Northgate',
+      roadName: 'I-5',
+      direction: 'N',
+      milePost: 168,
+      latitude: 47.708,
+      longitude: -122.327,
+    });
+    expect(t.endPoint).toEqual({
+      description: 'I-5 NB at Downtown Seattle',
+      roadName: 'I-5',
+      direction: 'N',
+      milePost: 174,
+      latitude: 47.611,
+      longitude: -122.328,
+    });
     expect(t.timeUpdated).toBe('2023-11-14T22:13:20.000Z');
+  });
+
+  it('omits endpoint placeholder (0, 0) coordinates while preserving milePost and description (#73)', async () => {
+    const raw = [
+      {
+        TravelTimeID: 59,
+        Name: 'Woodinville-Seattle via 90',
+        StartPoint: {
+          Description: 'NE 160th St',
+          RoadName: '405',
+          Direction: 'S',
+          MilePost: 23.01,
+          Latitude: 0,
+          Longitude: 0,
+        },
+        EndPoint: {
+          Description: 'I-5 @ Dearborn St',
+          RoadName: '005',
+          Direction: 'N',
+          MilePost: 164.5,
+          Latitude: 47.595,
+          Longitude: -122.318,
+        },
+      },
+    ];
+    mockFetch.mockResolvedValue(makeResponse(raw));
+    const t = nth(await svc.getTravelTimes(createMockContext()));
+    expect(t.startPoint).toEqual({
+      description: 'NE 160th St',
+      roadName: '405',
+      direction: 'S',
+      milePost: 23.01,
+    });
+    expect('latitude' in (t.startPoint ?? {})).toBe(false);
+    expect('longitude' in (t.startPoint ?? {})).toBe(false);
+    expect(t.endPoint?.latitude).toBe(47.595);
+    expect(t.endPoint?.longitude).toBe(-122.318);
   });
 
   it('omits optional fields when raw values are null', async () => {
@@ -646,7 +756,16 @@ describe('TrafficApiService — toll rate normalization', () => {
 
   afterEach(() => vi.clearAllMocks());
 
-  it('maps raw toll rate fields to domain fields', async () => {
+  /** Stub both concurrent toll endpoints by URL path. */
+  function mockTollEndpoints(ratesBody: unknown, tripRatesBody: unknown = { Trips: [] }) {
+    mockFetch.mockImplementation((url) => {
+      const s = String(url);
+      if (s.includes('GetTollTripRatesAsJson')) return Promise.resolve(makeResponse(tripRatesBody));
+      return Promise.resolve(makeResponse(ratesBody));
+    });
+  }
+
+  it('maps raw toll rate fields to domain fields and joins sign messages', async () => {
     const raw = [
       {
         TripName: '099tp03060',
@@ -665,10 +784,11 @@ describe('TrafficApiService — toll rate normalization', () => {
         TimeUpdated: '/Date(1700000000000-0800)/',
       },
     ];
-    mockFetch.mockResolvedValue(makeResponse(raw));
+    mockTollEndpoints(raw, { Trips: [{ TripName: '099tp03060', Toll: 1.25, Message: '$1.25' }] });
     const ctx = createMockContext();
-    const rates = await svc.getTollRates(ctx);
+    const { rates, tripRates } = await svc.getTollRates(ctx);
 
+    expect(tripRates).toEqual({ kind: 'read' });
     expect(rates).toHaveLength(1);
     const r = nth(rates);
     expect(r.tripName).toBe('099tp03060');
@@ -681,33 +801,220 @@ describe('TrafficApiService — toll rate normalization', () => {
     expect(r.startLatitude).toBeCloseTo(47.626665944);
     expect(r.endLatitude).toBeCloseTo(47.587648851);
     expect(r.timeUpdated).toBe('2023-11-14T22:13:20.000Z');
-    // CurrentMessage was null — should be omitted
-    expect('message' in r).toBe(false);
+    expect(r.message).toBe('$1.25');
   });
 
-  it('converts CurrentToll integer cents to dollars', async () => {
-    const raw = [{ TripName: 'test', CurrentToll: 350 }];
-    mockFetch.mockResolvedValue(makeResponse(raw));
+  it('converts CurrentToll integer cents to dollars when TimeUpdated is absent (not MinValue)', async () => {
+    mockTollEndpoints([{ TripName: 'test', CurrentToll: 350 }]);
     const ctx = createMockContext();
-    const rates = await svc.getTollRates(ctx);
+    const { rates } = await svc.getTollRates(ctx);
     expect(nth(rates).tollRateInDollars).toBeCloseTo(3.5);
   });
 
   it('omits tollRateInDollars when CurrentToll is null', async () => {
-    const raw = [{ TripName: null, CurrentToll: null }];
-    mockFetch.mockResolvedValue(makeResponse(raw));
+    mockTollEndpoints([{ TripName: null, CurrentToll: null }]);
     const ctx = createMockContext();
-    const rates = await svc.getTollRates(ctx);
+    const { rates } = await svc.getTollRates(ctx);
     expect('tripName' in nth(rates)).toBe(false);
     expect('tollRateInDollars' in nth(rates)).toBe(false);
   });
 
-  it('maps CurrentMessage to message field', async () => {
-    const raw = [{ TripName: 'test', CurrentToll: 200, CurrentMessage: 'HOV 2+ free' }];
-    mockFetch.mockResolvedValue(makeResponse(raw));
+  it('falls back to CurrentMessage when trip-rate Message is absent', async () => {
+    mockTollEndpoints([{ TripName: 'test', CurrentToll: 200, CurrentMessage: 'HOV 2+ free' }]);
     const ctx = createMockContext();
-    const rates = await svc.getTollRates(ctx);
+    const { rates } = await svc.getTollRates(ctx);
     expect(nth(rates).message).toBe('HOV 2+ free');
+  });
+
+  it('applies #77 Rules 1–3 for negative, MinValue, FREE, and non-FREE zero tolls', async () => {
+    mockTollEndpoints(
+      [
+        { TripName: 'neg', CurrentToll: -50, TimeUpdated: '/Date(1798186487144-0800)/' },
+        { TripName: 'minval', CurrentToll: 0, TimeUpdated: '/Date(-62135568000000-0800)/' },
+        { TripName: 'minval-pos', CurrentToll: 200, TimeUpdated: '/Date(-62135568000000-0800)/' },
+        { TripName: 'free-lane', CurrentToll: 0, TimeUpdated: '/Date(1798186487144-0800)/' },
+        { TripName: 'blank-zero', CurrentToll: 0, TimeUpdated: '/Date(1798186487144-0800)/' },
+        { TripName: 'hov-zero', CurrentToll: 0, TimeUpdated: '/Date(1798186487144-0800)/' },
+      ],
+      {
+        Trips: [
+          { TripName: 'free-lane', Toll: 0, Message: ' FREE ' },
+          { TripName: 'blank-zero', Toll: 0, Message: '' },
+          { TripName: 'hov-zero', Toll: 0, Message: 'HOV ONLY' },
+        ],
+      },
+    );
+    const { rates } = await svc.getTollRates(createMockContext());
+    const byName = new Map(rates.map((r) => [r.tripName, r]));
+    expect('tollRateInDollars' in byName.get('neg')!).toBe(false);
+    expect('tollRateInDollars' in byName.get('minval')!).toBe(false);
+    expect('tollRateInDollars' in byName.get('minval-pos')!).toBe(false);
+    expect(byName.get('free-lane')).toMatchObject({ tollRateInDollars: 0, message: 'FREE' });
+    expect('tollRateInDollars' in byName.get('blank-zero')!).toBe(false);
+    expect('tollRateInDollars' in byName.get('hov-zero')!).toBe(false);
+    expect(byName.get('hov-zero')?.message).toBe('HOV ONLY');
+  });
+
+  it('degrades cleanly on trip-rates HTTP 503 while rethrowing cancellation, invalid_access_code, and non-McpError', async () => {
+    mockFetch.mockImplementation((url) => {
+      const s = String(url);
+      if (s.includes('GetTollTripRatesAsJson')) {
+        return Promise.resolve(makeResponse('Service Unavailable', 503, 'text/plain'));
+      }
+      return Promise.resolve(
+        makeResponse([
+          { TripName: 'active-zero', CurrentToll: 0, TimeUpdated: '/Date(1798186487144-0800)/' },
+          { TripName: 'minval-zero', CurrentToll: 0, TimeUpdated: '/Date(-62135568000000-0800)/' },
+        ]),
+      );
+    });
+    const degraded = await svc.getTollRates(createMockContext());
+    expect(degraded.tripRates).toEqual({ kind: 'unavailable', detail: 'WSDOT answered HTTP 503' });
+    expect(degraded.rates[0]?.tollRateInDollars).toBe(0);
+    expect('tollRateInDollars' in degraded.rates[1]!).toBe(false);
+
+    // invalid_access_code from GetTollTripRatesAsJson must propagate
+    mockFetch.mockImplementation((url) => {
+      if (String(url).includes('GetTollTripRatesAsJson')) {
+        return Promise.resolve(makeResponse('Unauthorized', 401, 'text/plain'));
+      }
+      return Promise.resolve(makeResponse([{ TripName: 'a', CurrentToll: 100 }]));
+    });
+    await expect(svc.getTollRates(createMockContext())).rejects.toMatchObject({
+      code: JsonRpcErrorCode.ConfigurationError,
+      data: { reason: 'invalid_access_code' },
+    });
+
+    // Caller cancellation must propagate
+    const controller = new AbortController();
+    controller.abort();
+    const abortedCtx = createMockContext({ signal: controller.signal });
+    mockFetch.mockImplementation((url) => {
+      if (String(url).includes('GetTollTripRatesAsJson')) {
+        return Promise.reject(new DOMException('Aborted', 'AbortError'));
+      }
+      return Promise.resolve(makeResponse([{ TripName: 'a', CurrentToll: 100 }]));
+    });
+    await expect(svc.getTollRates(abortedCtx)).rejects.toBeInstanceOf(McpError);
+  });
+
+  it('caches toll metadata from getTollRates so a subsequent getTollRateHistory call makes only 1 request (#74)', async () => {
+    mockTollEndpoints(
+      [
+        {
+          TripName: '405tp02898',
+          StateRoute: '405',
+          TravelDirection: 'S',
+          StartLocationName: 'SR 524',
+          EndLocationName: 'NE 6th',
+          CurrentToll: 100,
+        },
+      ],
+      { Trips: [] },
+    );
+    await svc.getTollRates(createMockContext());
+    mockFetch.mockClear();
+
+    mockFetch.mockImplementation((url) => {
+      const s = String(url);
+      if (s.includes('GetTripRatesByDateAsJson')) {
+        return Promise.resolve(
+          makeResponse([
+            {
+              Version: 500219,
+              LastUpdated: '/Date(1798124681000-0800)/',
+              Trips: [{ TripName: '405tp02898', Toll: 1.5, Message: '$1.50' }],
+            },
+            {
+              Version: 500218,
+              LastUpdated: '/Date(1798124438000-0800)/',
+              Trips: [{ TripName: '405tp02898', Toll: 1.0, Message: '$1.00' }],
+            },
+          ]),
+        );
+      }
+      return Promise.reject(new Error(`Unexpected fetch: ${s}`));
+    });
+
+    const fromMs = Date.parse('2026-12-24T15:00:00.000Z');
+    const history = await svc.getTollRateHistory(fromMs, {}, createMockContext());
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const requestedUrl = String(mockFetch.mock.calls[0]?.[0]);
+    expect(requestedUrl).toContain('fromDate=12%2F24%2F2026%2007%3A00%3A00');
+    expect(requestedUrl).toContain('toDate=12%2F24%2F2026%2008%3A00%3A00');
+    expect(history.entries).toEqual([
+      {
+        tripName: '405tp02898',
+        stateRoute: '405',
+        travelDirection: 'S',
+        startLocationName: 'SR 524',
+        endLocationName: 'NE 6th',
+        tollRateInDollars: 1,
+        message: '$1.00',
+        version: 500218,
+        setAt: '2026-12-24T15:00:38.000Z',
+        setAtLocal: '2026-12-24T07:00:38.000-08:00',
+      },
+      {
+        tripName: '405tp02898',
+        stateRoute: '405',
+        travelDirection: 'S',
+        startLocationName: 'SR 524',
+        endLocationName: 'NE 6th',
+        tollRateInDollars: 1.5,
+        message: '$1.50',
+        version: 500219,
+        setAt: '2026-12-24T15:04:41.000Z',
+        setAtLocal: '2026-12-24T07:04:41.000-08:00',
+      },
+    ]);
+  });
+
+  it('extends the query window to 2 elapsed hours during the Pacific DST fall-back hour while leaving normal hours at 1 hour', async () => {
+    mockFetch.mockImplementation((url) => {
+      const s = String(url);
+      if (s.includes('GetTripRatesByDateAsJson')) return Promise.resolve(makeResponse([]));
+      return Promise.resolve(
+        makeResponse([{ TripName: '405tp02898', StateRoute: '405', CurrentToll: 100 }]),
+      );
+    });
+
+    // 2026-11-01T01:30 PDT (first fall-back occurrence): +1h maps to 01:30 PST (same wall-clock string),
+    // so the service must extend to +2h (02:30:00 PST).
+    const fallBackMidMs = Date.parse('2026-11-01T08:30:00.000Z');
+    const fallBackMid = await svc.getTollRateHistory(fallBackMidMs, {}, createMockContext());
+    const midUrl = String(
+      mockFetch.mock.calls.find(([u]) => String(u).includes('GetTripRatesByDateAsJson'))?.[0],
+    );
+    expect(midUrl).toContain('fromDate=11%2F01%2F2026%2001%3A30%3A00');
+    expect(midUrl).toContain('toDate=11%2F01%2F2026%2002%3A30%3A00');
+    expect(fallBackMid.windowEndMs).toBe(fallBackMidMs + 2 * 60 * 60 * 1_000);
+
+    // 2026-11-01T01:00 PDT (start of fall-back hour): +1h maps to 01:00 PST → extends to 02:00:00 PST.
+    mockFetch.mockClear();
+    const fallBackStartMs = Date.parse('2026-11-01T08:00:00.000Z');
+    const fallBackStart = await svc.getTollRateHistory(fallBackStartMs, {}, createMockContext());
+    const startUrl = String(mockFetch.mock.calls[0]?.[0]);
+    expect(startUrl).toContain('fromDate=11%2F01%2F2026%2001%3A00%3A00');
+    expect(startUrl).toContain('toDate=11%2F01%2F2026%2002%3A00%3A00');
+    expect(fallBackStart.windowEndMs).toBe(fallBackStartMs + 2 * 60 * 60 * 1_000);
+
+    // Second fall-back occurrence (01:30 PST = 09:30Z) and a normal non-DST hour stay at 1 elapsed hour.
+    mockFetch.mockClear();
+    const fallBackPstMs = Date.parse('2026-11-01T09:30:00.000Z');
+    const fallBackPst = await svc.getTollRateHistory(fallBackPstMs, {}, createMockContext());
+    const pstUrl = String(mockFetch.mock.calls[0]?.[0]);
+    expect(pstUrl).toContain('fromDate=11%2F01%2F2026%2001%3A30%3A00');
+    expect(pstUrl).toContain('toDate=11%2F01%2F2026%2002%3A30%3A00');
+    expect(fallBackPst.windowEndMs).toBe(fallBackPstMs + 60 * 60 * 1_000);
+
+    mockFetch.mockClear();
+    const normalMs = Date.parse('2026-12-24T15:00:00.000Z');
+    const normal = await svc.getTollRateHistory(normalMs, {}, createMockContext());
+    const normalUrl = String(mockFetch.mock.calls[0]?.[0]);
+    expect(normalUrl).toContain('fromDate=12%2F24%2F2026%2007%3A00%3A00');
+    expect(normalUrl).toContain('toDate=12%2F24%2F2026%2008%3A00%3A00');
+    expect(normal.windowEndMs).toBe(normalMs + 60 * 60 * 1_000);
   });
 });
 
@@ -768,6 +1075,43 @@ describe('TrafficApiService — border crossing normalization', () => {
     const crossings = await svc.getBorderCrossings(ctx);
     expect(nth(crossings).crossingName).toBe('SR9');
     expect('waitTimeInMinutes' in nth(crossings)).toBe(false);
+  });
+
+  it('omits location.milePost when upstream MilePost is 0 placeholder and preserves non-zero values (#82)', async () => {
+    const raw = [
+      {
+        CrossingName: 'I5',
+        WaitTime: 10,
+        BorderCrossingLocation: {
+          Description: 'I-5 General Purpose',
+          RoadName: '005',
+          MilePost: 0,
+          Latitude: 49.002,
+          Longitude: -122.755,
+        },
+      },
+      {
+        CrossingName: 'SR543',
+        WaitTime: 5,
+        BorderCrossingLocation: {
+          Description: 'SR 543 General Purpose',
+          RoadName: '543',
+          MilePost: 0.9,
+          Latitude: 49.001,
+          Longitude: -122.735,
+        },
+      },
+    ];
+    mockFetch.mockResolvedValue(makeResponse(raw));
+    const crossings = await svc.getBorderCrossings(createMockContext());
+    expect(nth(crossings, 0).location).toEqual({
+      description: 'I-5 General Purpose',
+      roadName: '005',
+      latitude: 49.002,
+      longitude: -122.755,
+    });
+    expect('milePost' in (nth(crossings, 0).location ?? {})).toBe(false);
+    expect(nth(crossings, 1).location?.milePost).toBe(0.9);
   });
 });
 
@@ -931,6 +1275,45 @@ describe('TrafficApiService — camera normalization', () => {
     mockFetch.mockResolvedValue(makeResponse(raw));
     const { cameras } = await svc.searchCameras({ stateRoute: '90' }, createMockContext());
     expect(cameras.map((c) => c.cameraId)).toEqual([1]);
+  });
+
+  it('matches multi-route filters and reports whole-feed wrong-type routes before region filtering (#78, #85)', async () => {
+    const raw = [
+      { CameraID: 1, Region: 'NW', CameraLocation: { RoadName: 'I-5' } },
+      { CameraID: 2, Region: 'NW', CameraLocation: { RoadName: 'SR 520' } },
+      { CameraID: 3, Region: 'OL', CameraLocation: { RoadName: 'US 101' } },
+      { CameraID: 4, Region: 'ER', CameraLocation: { RoadName: 'US 395' } },
+      { CameraID: 5, Region: 'ER', CameraLocation: { RoadName: 'US 395 NSC' } },
+      { CameraID: 6, Region: 'SC', CameraLocation: { RoadName: 'US 97' } },
+      { CameraID: 7, Region: 'SC', CameraLocation: { RoadName: 'US 97A' } },
+    ];
+
+    mockFetch.mockResolvedValue(makeResponse(raw));
+    const multi = await svc.searchCameras({ stateRoute: 'I-5, SR 520' }, createMockContext());
+    expect(multi.cameras.map((c) => c.cameraId)).toEqual([1, 2]);
+    expect(multi.wrongTypeRoutes).toBeUndefined();
+
+    mockFetch.mockResolvedValue(makeResponse(raw));
+    const wrongWithRegion = await svc.searchCameras(
+      { stateRoute: 'SR 101', region: 'NW' },
+      createMockContext(),
+    );
+    expect(wrongWithRegion.cameras).toEqual([]);
+    expect(wrongWithRegion.wrongTypeRoutes).toEqual([
+      { requested: 'SR 101', posted: [{ designation: 'US 101', count: 1 }] },
+    ]);
+
+    mockFetch.mockResolvedValue(makeResponse(raw));
+    const grouped395 = await svc.searchCameras({ stateRoute: 'SR 395' }, createMockContext());
+    expect(grouped395.wrongTypeRoutes).toEqual([
+      { requested: 'SR 395', posted: [{ designation: 'US 395', count: 2 }] },
+    ]);
+
+    mockFetch.mockResolvedValue(makeResponse(raw));
+    const exact97 = await svc.searchCameras({ stateRoute: 'SR 97' }, createMockContext());
+    expect(exact97.wrongTypeRoutes).toEqual([
+      { requested: 'SR 97', posted: [{ designation: 'US 97', count: 1 }] },
+    ]);
   });
 
   it('filters cameras by region client-side (case-insensitive)', async () => {
@@ -1260,7 +1643,7 @@ describe('TrafficApiService — blank and padded upstream strings', () => {
         {
           CrossingName: blank,
           Time: blank,
-          BorderCrossingLocation: { Description: blank, ...location, MilePost: 0 },
+          BorderCrossingLocation: { Description: blank, ...location, MilePost: 276 },
         },
       ],
       cameras: [
@@ -1308,14 +1691,22 @@ describe('TrafficApiService — blank and padded upstream strings', () => {
     });
 
     it('toll rates', async () => {
-      mockFetch.mockResolvedValue(makeResponse(feeds.tolls));
-      expect(await svc.getTollRates(createMockContext())).toEqual([{ tollRateInDollars: 1 }]);
+      mockFetch.mockImplementation((url) =>
+        Promise.resolve(
+          makeResponse(
+            String(url).includes('GetTollTripRatesAsJson') ? { Trips: [] } : feeds.tolls,
+          ),
+        ),
+      );
+      expect((await svc.getTollRates(createMockContext())).rates).toEqual([
+        { tollRateInDollars: 1 },
+      ]);
     });
 
     it('border crossings, the nested location included', async () => {
       mockFetch.mockResolvedValue(makeResponse(feeds.crossings));
       expect(await svc.getBorderCrossings(createMockContext())).toEqual([
-        { location: { milePost: 0 } },
+        { location: { milePost: 276 } },
       ]);
     });
 
@@ -1621,6 +2012,51 @@ describe('TrafficApiService — access code never reaches the error payload', ()
     const err = await svc.getMountainPasses(createMockContext()).catch((e) => e);
     expect((err as McpError).code).toBe(JsonRpcErrorCode.Timeout);
     expect(wirePayload(err)).not.toContain(ACCESS_CODE);
+  });
+
+  it('classifies a mid-body drop as retryable api_unavailable without leaking path/cause', async () => {
+    const bodyDrop = Object.assign(new TypeError('ECONNRESET: socket closed'), {
+      path: `https://www.wsdot.wa.gov/Traffic/api/x?AccessCode=${ACCESS_CODE}`,
+    });
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      text: () => Promise.reject(bodyDrop),
+    });
+    const err = await svc.getMountainPasses(createMockContext()).catch((e) => e);
+    expect(err).toBeInstanceOf(McpError);
+    expect((err as McpError).code).toBe(JsonRpcErrorCode.ServiceUnavailable);
+    expect((err as McpError).data).toMatchObject({ reason: 'api_unavailable' });
+    expect((err as McpError).data?.retryable).toBeUndefined();
+    expect((err as McpError).cause).toBeUndefined();
+    expect(wirePayload(err)).not.toContain(ACCESS_CODE);
+  });
+
+  it('classifies empty and truncated JSON bodies as retryable api_unavailable', async () => {
+    for (const badBody of ['', '   ', '[{"MountainPassId": 1']) {
+      mockFetch.mockResolvedValue(makeResponse(badBody));
+      const err = await svc.getMountainPasses(createMockContext()).catch((e) => e);
+      expect(err).toBeInstanceOf(McpError);
+      expect((err as McpError).code).toBe(JsonRpcErrorCode.ServiceUnavailable);
+      expect((err as McpError).data).toMatchObject({ reason: 'api_unavailable', status: 200 });
+      expect((err as McpError).data?.retryable).toBeUndefined();
+      expect(wirePayload(err)).not.toContain(ACCESS_CODE);
+    }
+  });
+
+  it('rejects null and non-array JSON root shapes as non-retryable api_unavailable', async () => {
+    for (const wrongRoot of [null, {}, '"ok"', 42, true]) {
+      mockFetch.mockResolvedValue(makeResponse(wrongRoot));
+      const err = await svc.getMountainPasses(createMockContext()).catch((e) => e);
+      expect(err).toBeInstanceOf(McpError);
+      expect((err as McpError).code).toBe(JsonRpcErrorCode.ServiceUnavailable);
+      expect((err as McpError).data).toMatchObject({
+        reason: 'api_unavailable',
+        retryable: false,
+        status: 200,
+      });
+    }
   });
 });
 

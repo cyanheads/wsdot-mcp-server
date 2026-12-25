@@ -7,8 +7,11 @@
  * @module tests/security/security.test
  */
 
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { inspect } from 'node:util';
 import { z } from '@cyanheads/mcp-ts-core';
-import { JsonRpcErrorCode, type McpError } from '@cyanheads/mcp-ts-core/errors';
+import { JsonRpcErrorCode, McpError } from '@cyanheads/mcp-ts-core/errors';
 import { createMockContext, runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,6 +24,7 @@ const mockTrafficService = {
   searchAlerts: vi.fn(),
   getTravelTimes: vi.fn(),
   getTollRates: vi.fn(),
+  getTollRateHistory: vi.fn(),
   getBorderCrossings: vi.fn(),
   searchCameras: vi.fn(),
 };
@@ -30,6 +34,7 @@ const mockFerryService = {
   getRoutes: vi.fn(),
   getSchedule: vi.fn(),
   getVesselLocations: vi.fn(),
+  getVesselHistory: vi.fn(),
   getTerminalSailingSpace: vi.fn(),
   getAlerts: vi.fn(),
 };
@@ -39,8 +44,8 @@ vi.mock('@/services/traffic/traffic-service.js', () => ({
 }));
 
 vi.mock('@/services/ferry/ferry-service.js', () => ({
-  CALL_BUDGET_MS: 50_000,
   getFerryApiService: () => mockFerryService,
+  MAX_VESSEL_HISTORY_DAYS: 31,
   FerryApiService: {
     toFerryDate: (d: string) => d.trim().slice(0, 10),
     todayFerryDate: () => '2026-05-23',
@@ -59,13 +64,15 @@ import { getFerrySchedule } from '@/mcp-server/tools/definitions/get-ferry-sched
 import { getFerryTerminals } from '@/mcp-server/tools/definitions/get-ferry-terminals.tool.js';
 import { getMountainPasses } from '@/mcp-server/tools/definitions/get-mountain-passes.tool.js';
 import { getTerminalSpace } from '@/mcp-server/tools/definitions/get-terminal-space.tool.js';
+import { getTollRateHistory } from '@/mcp-server/tools/definitions/get-toll-rate-history.tool.js';
 import { getTollRates } from '@/mcp-server/tools/definitions/get-toll-rates.tool.js';
 import { getTravelTimes } from '@/mcp-server/tools/definitions/get-travel-times.tool.js';
+import { getVesselHistory } from '@/mcp-server/tools/definitions/get-vessel-history.tool.js';
 import { getVesselLocations } from '@/mcp-server/tools/definitions/get-vessel-locations.tool.js';
 import { searchAlerts } from '@/mcp-server/tools/definitions/search-alerts.tool.js';
 import { searchCameras } from '@/mcp-server/tools/definitions/search-cameras.tool.js';
 import { htmlToText } from '@/services/html-text.js';
-import { assertUpstreamJson, redactUrl } from '@/services/wsdot-http.js';
+import { assertUpstreamJson, fetchUpstreamJson, redactUrl } from '@/services/wsdot-http.js';
 import { formattedText, markdownText, nth, rejection } from '../helpers/assertions.js';
 import { expectSubQuadratic } from '../helpers/timing.js';
 
@@ -171,23 +178,35 @@ describe('Input validation — type coercion', () => {
     expect(() => getTravelTimes.input.parse({})).not.toThrow();
   });
 
-  it('paged tools accept empty input — offset/limit are optional and additive', () => {
-    for (const t of [searchAlerts, getTravelTimes, getTollRates, getTerminalSpace, searchCameras]) {
-      expect(() => t.input.parse({})).not.toThrow();
+  const pagedTools = [
+    { tool: searchAlerts, baseInput: {} },
+    { tool: getTravelTimes, baseInput: {} },
+    { tool: getTollRates, baseInput: {} },
+    { tool: getTerminalSpace, baseInput: {} },
+    { tool: searchCameras, baseInput: {} },
+    {
+      tool: getVesselHistory,
+      baseInput: { vesselName: 'Wenatchee', dateStart: '2026-11-01', dateEnd: '2026-11-02' },
+    },
+  ] as const;
+
+  it('paged tools accept minimal input — offset/limit are optional and additive', () => {
+    for (const { tool: t, baseInput } of pagedTools) {
+      expect(() => t.input.parse(baseInput)).not.toThrow();
     }
   });
 
   it('paged tools reject a negative, non-integer, or non-numeric offset', () => {
-    for (const t of [searchAlerts, getTravelTimes, getTollRates, getTerminalSpace, searchCameras]) {
-      expect(() => t.input.parse({ offset: -1 })).toThrow();
-      expect(() => t.input.parse({ offset: 2.5 })).toThrow();
-      expect(() => t.input.parse({ offset: '10' })).toThrow();
-      expect(() => t.input.parse({ offset: Number.NaN })).toThrow();
+    for (const { tool: t, baseInput } of pagedTools) {
+      expect(() => t.input.parse({ ...baseInput, offset: -1 })).toThrow();
+      expect(() => t.input.parse({ ...baseInput, offset: 2.5 })).toThrow();
+      expect(() => t.input.parse({ ...baseInput, offset: '10' })).toThrow();
+      expect(() => t.input.parse({ ...baseInput, offset: Number.NaN })).toThrow();
     }
   });
 
-  describe('paged tools — limit bounds (traffic tools cap at 500, terminal space at 20)', () => {
-    const traffic = [searchAlerts, getTravelTimes, getTollRates, searchCameras];
+  describe('paged tools — limit bounds (500-cap tools vs terminal space at 20)', () => {
+    const max500Tools = pagedTools.filter(({ tool: t }) => t !== getTerminalSpace);
 
     afterEach(() => {
       vi.unstubAllEnvs();
@@ -198,23 +217,25 @@ describe('Input validation — type coercion', () => {
       ['false', 'false'],
     ])('reject a zero or negative limit when WSDOT_CLAMP_LIMITS is %s', (_mode, flag) => {
       vi.stubEnv('WSDOT_CLAMP_LIMITS', flag);
-      for (const t of [...traffic, getTerminalSpace]) {
-        expect(() => t.input.parse({ limit: 0 })).toThrow();
-        expect(() => t.input.parse({ limit: -5 })).toThrow();
+      for (const { tool: t, baseInput } of pagedTools) {
+        expect(() => t.input.parse({ ...baseInput, limit: 0 })).toThrow();
+        expect(() => t.input.parse({ ...baseInput, limit: -5 })).toThrow();
       }
     });
 
     it('pass an over-maximum limit to the handler, which clamps it, while WSDOT_CLAMP_LIMITS is unset', () => {
       vi.stubEnv('WSDOT_CLAMP_LIMITS', undefined);
-      for (const t of traffic) expect(t.input.parse({ limit: 501 }).limit).toBe(501);
+      for (const { tool: t, baseInput } of max500Tools) {
+        expect(t.input.parse({ ...baseInput, limit: 501 }).limit).toBe(501);
+      }
       expect(getTerminalSpace.input.parse({ limit: 21 }).limit).toBe(21);
     });
 
     it('reject an over-maximum limit and accept the maximum while WSDOT_CLAMP_LIMITS=false', () => {
       vi.stubEnv('WSDOT_CLAMP_LIMITS', 'false');
-      for (const t of traffic) {
-        expect(() => t.input.parse({ limit: 501 })).toThrow();
-        expect(() => t.input.parse({ limit: 500 })).not.toThrow();
+      for (const { tool: t, baseInput } of max500Tools) {
+        expect(() => t.input.parse({ ...baseInput, limit: 501 })).toThrow();
+        expect(() => t.input.parse({ ...baseInput, limit: 500 })).not.toThrow();
       }
       expect(() => getTerminalSpace.input.parse({ limit: 21 })).toThrow();
       expect(() => getTerminalSpace.input.parse({ limit: 20 })).not.toThrow();
@@ -362,7 +383,10 @@ describe('Injection attempts — payloads stay inert on both response paths', ()
 
     for (const injection of INJECTION_STRINGS) {
       it(`${JSON.stringify(injection)} matches no served toll row and stays inert`, async () => {
-        mockTrafficService.getTollRates.mockResolvedValue(served);
+        mockTrafficService.getTollRates.mockResolvedValue({
+          rates: served,
+          tripRates: { kind: 'read' },
+        });
         const ctx = createMockContext({ errors: getTollRates.errors });
         const input = getTollRates.input.parse({ stateRoute: injection });
         const result = await getTollRates.handler(input, ctx);
@@ -441,7 +465,14 @@ describe('Injection attempts — payloads stay inert on both response paths', ()
  */
 describe('Oversized inputs — free-text filters are capped at the schema', () => {
   const MAX = 200;
-  const filters = [
+  const filters: ReadonlyArray<{
+    tool: { name: string; input: z.ZodObject };
+    field: string;
+    baseInput?: Record<string, unknown>;
+    validMax?: string;
+    oversizedValidPrefix?: string;
+    acceptsBlank?: boolean;
+  }> = [
     { tool: searchAlerts, field: 'stateRoute' },
     { tool: searchAlerts, field: 'region' },
     { tool: searchCameras, field: 'stateRoute' },
@@ -449,21 +480,70 @@ describe('Oversized inputs — free-text filters are capped at the schema', () =
     { tool: searchCameras, field: 'titleContains' },
     { tool: getTravelTimes, field: 'route' },
     { tool: getTollRates, field: 'stateRoute' },
-  ] as const;
+    { tool: getTollRateHistory, field: 'fromDate' },
+    {
+      tool: getTollRateHistory,
+      field: 'stateRoute',
+      baseInput: { fromDate: '2026-12-24T07:00' },
+    },
+    {
+      tool: getTollRateHistory,
+      field: 'tripName',
+      baseInput: { fromDate: '2026-12-24T07:00' },
+    },
+    {
+      tool: getVesselHistory,
+      field: 'vesselName',
+      baseInput: { dateStart: '2026-11-01', dateEnd: '2026-11-02' },
+      acceptsBlank: false,
+    },
+    {
+      tool: getVesselHistory,
+      field: 'dateStart',
+      baseInput: { vesselName: 'Wenatchee', dateEnd: '2026-11-02' },
+      validMax: `2026-11-01${'A'.repeat(MAX - 10)}`,
+      oversizedValidPrefix: `2026-11-01${'A'.repeat(MAX - 9)}`,
+      acceptsBlank: false,
+    },
+    {
+      tool: getVesselHistory,
+      field: 'dateEnd',
+      baseInput: { vesselName: 'Wenatchee', dateStart: '2026-11-01' },
+      validMax: `2026-11-02${'A'.repeat(MAX - 10)}`,
+      oversizedValidPrefix: `2026-11-02${'A'.repeat(MAX - 9)}`,
+      acceptsBlank: false,
+    },
+  ];
 
-  for (const { tool: t, field } of filters) {
+  for (const {
+    tool: t,
+    field,
+    baseInput,
+    validMax,
+    oversizedValidPrefix,
+    acceptsBlank,
+  } of filters) {
     it(`${t.name} ${field}: rejects ${MAX + 1} characters and a 30,000-character value`, () => {
-      expect(() => t.input.parse({ [field]: 'A'.repeat(MAX + 1) })).toThrow();
-      expect(() => t.input.parse({ [field]: '5'.repeat(30_000) })).toThrow();
+      expect(() =>
+        t.input.parse({ ...baseInput, [field]: oversizedValidPrefix ?? 'A'.repeat(MAX + 1) }),
+      ).toThrow();
+      expect(() => t.input.parse({ ...baseInput, [field]: '5'.repeat(30_000) })).toThrow();
       // The cap applies before the handler trims, as the advertised maxLength says, so an
       // over-long whitespace-only value is rejected rather than read as an omitted filter.
-      expect(() => t.input.parse({ [field]: ' '.repeat(MAX + 1) })).toThrow();
+      expect(() => t.input.parse({ ...baseInput, [field]: ' '.repeat(MAX + 1) })).toThrow();
     });
 
-    it(`${t.name} ${field}: accepts ${MAX} characters, and blank values as omitted`, () => {
-      expect(() => t.input.parse({ [field]: 'A'.repeat(MAX) })).not.toThrow();
-      expect(() => t.input.parse({ [field]: '' })).not.toThrow();
-      expect(() => t.input.parse({ [field]: '   ' })).not.toThrow();
+    it(`${t.name} ${field}: accepts ${MAX} characters${acceptsBlank === false ? ' and rejects blank values' : ', and blank values as omitted'}`, () => {
+      expect(() =>
+        t.input.parse({ ...baseInput, [field]: validMax ?? 'A'.repeat(MAX) }),
+      ).not.toThrow();
+      if (acceptsBlank === false) {
+        expect(() => t.input.parse({ ...baseInput, [field]: '' })).toThrow();
+        expect(() => t.input.parse({ ...baseInput, [field]: '   ' })).toThrow();
+      } else {
+        expect(() => t.input.parse({ ...baseInput, [field]: '' })).not.toThrow();
+        expect(() => t.input.parse({ ...baseInput, [field]: '   ' })).not.toThrow();
+      }
     });
 
     it(`${t.name} ${field}: advertises maxLength ${MAX} in tools/list`, () => {
@@ -475,7 +555,10 @@ describe('Oversized inputs — free-text filters are capped at the schema', () =
   }
 
   it('a 30,000-character toll stateRoute is an InvalidParams rejection on the wire', async () => {
-    mockTrafficService.getTollRates.mockResolvedValue([{ tripName: 't', stateRoute: '520' }]);
+    mockTrafficService.getTollRates.mockResolvedValue({
+      rates: [{ tripName: 't', stateRoute: '520' }],
+      tripRates: { kind: 'read' },
+    });
     const result = await runToolContract(getTollRates, { stateRoute: `SR ${'9'.repeat(30_000)}` });
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result.structuredContent)).toContain(`${JsonRpcErrorCode.InvalidParams}`);
@@ -564,12 +647,89 @@ describe('API key non-leak — output does not expose access code or secrets', (
 
   it('getTollRates output contains no secret patterns', async () => {
     const rate = { tripName: 'SR 520', stateRoute: '520', tollRateInDollars: 3.5 };
-    mockTrafficService.getTollRates.mockResolvedValue([rate]);
+    mockTrafficService.getTollRates.mockResolvedValue({
+      rates: [rate],
+      tripRates: { kind: 'read' },
+    });
     const ctx = createMockContext({ errors: getTollRates.errors });
     const input = getTollRates.input.parse({});
     const result = await getTollRates.handler(input, ctx);
     checkOutputForSecrets(result);
     const formatted = getTollRates.format!(result);
+    checkOutputForSecrets(formatted);
+  });
+
+  it('getTollRateHistory output contains no secret patterns and caps free-text filters', async () => {
+    expect(() =>
+      getTollRateHistory.input.parse({
+        fromDate: '2026-12-24T07:00',
+        stateRoute: 'A'.repeat(201),
+      }),
+    ).toThrow();
+    expect(() =>
+      getTollRateHistory.input.parse({
+        fromDate: '2026-12-24T07:00',
+        tripName: 'A'.repeat(201),
+      }),
+    ).toThrow();
+    mockTrafficService.getTollRateHistory.mockResolvedValue({
+      entries: [
+        {
+          tripName: '405tp02898',
+          stateRoute: '405',
+          tollRateInDollars: 3.5,
+          version: 500218,
+          setAt: '2026-12-24T15:00:38.000Z',
+          setAtLocal: '2026-12-24T07:00:38.000-08:00',
+        },
+      ],
+      fromMs: Date.parse('2026-12-24T15:00:00.000Z'),
+      windowEndMs: Date.parse('2026-12-24T16:00:00.000Z'),
+      upstreamVersionCount: 1,
+      latestSetAtMs: Date.parse('2026-12-24T15:00:38.000Z'),
+      knownRoutes: ['405'],
+      metadata: { kind: 'read' },
+    });
+    const ctx = createMockContext({ errors: getTollRateHistory.errors });
+    const input = getTollRateHistory.input.parse({ fromDate: '2026-12-24T07:00' });
+    const result = await getTollRateHistory.handler(input, ctx);
+    checkOutputForSecrets(result);
+    const formatted = getTollRateHistory.format!(result);
+    checkOutputForSecrets(formatted);
+  });
+
+  it('getVesselHistory output contains no secret patterns and caps vesselName', async () => {
+    expect(() =>
+      getVesselHistory.input.parse({
+        vesselName: 'A'.repeat(201),
+        dateStart: '2026-11-01',
+        dateEnd: '2026-11-02',
+      }),
+    ).toThrow();
+    mockFerryService.getVesselHistory.mockResolvedValue({
+      sailings: [
+        {
+          vessel: 'Wenatchee',
+          departing: 'Bainbridge',
+          arriving: 'Colman',
+          scheduledDepart: '2026-11-01T07:00:00.000Z',
+          scheduledDepartLocal: '2026-11-01T00:00:00.000-07:00',
+        },
+      ],
+      unfilteredCount: 1,
+      dateStart: '2026-11-01',
+      dateEnd: '2026-11-02',
+      vesselName: 'Wenatchee',
+    });
+    const ctx = createMockContext({ errors: getVesselHistory.errors });
+    const input = getVesselHistory.input.parse({
+      vesselName: 'Wenatchee',
+      dateStart: '2026-11-01',
+      dateEnd: '2026-11-02',
+    });
+    const result = await getVesselHistory.handler(input, ctx);
+    checkOutputForSecrets(result);
+    const formatted = getVesselHistory.format!(result);
     checkOutputForSecrets(formatted);
   });
 
@@ -718,6 +878,43 @@ describe('API key non-leak — thrown upstream errors carry no credential', () =
     const err = upstreamError(body, 503, 'text/plain');
     expect(String(err.data?.body)).not.toContain(ACCESS_CODE);
     checkOutputForSecrets({ message: err.message, data: err.data });
+  });
+
+  it('never leaks WSDOT_ACCESS_CODE in message, data, cause, or inspect on a real mid-body TCP drop', async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json', 'content-length': '256' });
+      res.write('[{"MountainPassId": 1');
+      res.socket?.destroy();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      const err = await fetchUpstreamJson({
+        url: `http://127.0.0.1:${port}/Traffic/api/x/GetAsJson?AccessCode=${ACCESS_CODE}`,
+        service: 'WSDOT Traffic API',
+        expectedShape: 'array',
+        ctx: createMockContext(),
+        baseDelayMs: 5,
+        deadlineAt: Date.now() + 2_000,
+      }).catch((e) => e);
+
+      expect(err).toBeInstanceOf(McpError);
+      expect((err as McpError).code).toBe(JsonRpcErrorCode.ServiceUnavailable);
+      expect((err as McpError).data).toMatchObject({ reason: 'api_unavailable', retryAttempts: 4 });
+      const dumped = [
+        (err as McpError).message,
+        JSON.stringify((err as McpError).data),
+        inspect(err, { depth: null, showHidden: true }),
+        inspect((err as McpError).cause, { depth: null, showHidden: true }),
+      ].join('\n');
+      expect(dumped).not.toContain(ACCESS_CODE);
+      checkOutputForSecrets({ dumped });
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) =>
+        server.close((e) => (e ? reject(e) : resolve())),
+      );
+    }
   });
 });
 
@@ -923,8 +1120,10 @@ describe('SSRF — no user-controlled URL parameters in tool inputs', () => {
     getFerryTerminals,
     getMountainPasses,
     getTerminalSpace,
+    getTollRateHistory,
     getTollRates,
     getTravelTimes,
+    getVesselHistory,
     getVesselLocations,
     searchAlerts,
     searchCameras,

@@ -26,6 +26,7 @@ import { formattedText, markdownText, wireError } from '../helpers/assertions.js
 const CAMERAS_URL = /\/HighwayCameras\/HighwayCamerasREST\.svc\/GetCamerasAsJson\?/;
 const ALERTS_URL = /\/HighwayAlerts\/HighwayAlertsREST\.svc\/GetAlertsAsJson\?/;
 const TOLLS_URL = /\/TollRates\/TollRatesREST\.svc\/GetTollRatesAsJson\?/;
+const TRIP_RATES_URL = /\/TollRates\/TollRatesREST\.svc\/GetTollTripRatesAsJson\?/;
 
 const rawCamera = (
   id: number,
@@ -79,6 +80,7 @@ beforeEach(() => {
   http = createFetchMock([
     { method: 'GET', match: CAMERAS_URL, respond: Response.json(rawCameras) },
     { method: 'GET', match: TOLLS_URL, respond: Response.json(rawTolls) },
+    { method: 'GET', match: TRIP_RATES_URL, respond: Response.json({ Trips: [] }) },
   ]);
   http.install();
 });
@@ -198,6 +200,56 @@ describe('wsdot_search_cameras over the real service', () => {
   it('drops the route and milepost filters without dropping the title match', async () => {
     const result = await runToolContract(searchCameras, { titleContains: 'Snoqualmie' });
     expect(ids(result)).toEqual([1100, 1500, 9428]);
+  });
+
+  it('supports multi-route filters, wrong-type guidance, and dash-folded titleContains (#78, #80, #85)', async () => {
+    serveFeed(CAMERAS_URL, [
+      rawCamera(1, 'I-5 at MP 167: Mercer St', 'I-5', 167, 'NW'),
+      rawCamera(2, 'SR 520 at MP 4: Evergreen Point', 'SR 520', 4, 'NW'),
+      rawCamera(3, 'US 101 at MP 10: Olympia', 'US 101', 10, 'OL'),
+      rawCamera(4, 'Ed Carlson Memorial \u2013 S Lewis County Airport', 'Airports', 1, 'WA'),
+      rawCamera(5, 'SR 26 at MP 20: Washtucna', 'SR 26', 20, 'ER'),
+      rawCamera(6, 'US 26 at MP 5: Oregon', 'US 26', 5, 'OS'),
+    ]);
+
+    const multi = await runToolContract(searchCameras, { stateRoute: 'I-5, SR 101' });
+    expect(ids(multi)).toEqual([1]);
+    expect((multi.structuredContent as { notice: string }).notice).toContain(
+      'No cameras on SR 101. The feed lists that number as US 101 (1 camera). Pass "US 101".',
+    );
+
+    const wrongOnly = await runToolContract(searchCameras, { stateRoute: 'SR 101' });
+    expect(ids(wrongOnly)).toEqual([]);
+    expect((wrongOnly.structuredContent as { notice: string }).notice).toBe(
+      'No cameras on SR 101. The feed lists that number as US 101 (1 camera). Pass "US 101".',
+    );
+
+    const wrongWithRegion = await runToolContract(searchCameras, {
+      stateRoute: 'SR 101',
+      region: 'NW',
+    });
+    expect(ids(wrongWithRegion)).toEqual([]);
+    expect((wrongWithRegion.structuredContent as { notice: string }).notice).toBe(
+      'No cameras on SR 101. The feed lists that number statewide as US 101 (1 camera). Pass "US 101" (and broaden other filters if none match).',
+    );
+
+    const rightTypeWrongRegion = await runToolContract(searchCameras, {
+      stateRoute: 'US 101',
+      region: 'NW',
+    });
+    expect((rightTypeWrongRegion.structuredContent as { notice: string }).notice).toContain(
+      'No cameras matched the applied filters',
+    );
+
+    const multiPrefix = await runToolContract(searchCameras, { stateRoute: 'I-26' });
+    expect((multiPrefix.structuredContent as { notice: string }).notice).toBe(
+      'No cameras on I-26. The feed lists that number as SR 26 (1 camera) and US 26 (1 camera). Pass "SR 26" or "US 26".',
+    );
+
+    const dashedTitle = await runToolContract(searchCameras, {
+      titleContains: 'Memorial - S Lewis',
+    });
+    expect(ids(dashedTitle)).toEqual([4]);
   });
 
   it('keeps a camera with no title in an unfiltered call and excludes it from a title match', async () => {
@@ -331,6 +383,27 @@ describe('wsdot_search_alerts over the real service', () => {
     },
   );
 
+  it('matches multi-route alert filters and notes unmatched routes on partial matches (#78, #79)', async () => {
+    serveFeed(ALERTS_URL, [
+      { AlertID: 1, StartRoadwayLocation: { RoadName: '005', MilePost: 165 } },
+      { AlertID: 2, StartRoadwayLocation: { RoadName: '090', MilePost: 30 } },
+      { AlertID: 728950, StartRoadwayLocation: { RoadName: '510SPYELMLP', MilePost: 10 } },
+    ]);
+    const both = await runToolContract(searchAlerts, { stateRoute: 'I-5 and I-90' });
+    expect((both.structuredContent as { totalCount: number }).totalCount).toBe(2);
+
+    const partial = await runToolContract(searchAlerts, { stateRoute: 'I-5, SR 999' });
+    expect((partial.structuredContent as { totalCount: number }).totalCount).toBe(1);
+    expect((partial.structuredContent as { notice: string }).notice).toContain(
+      'No alerts matched SR 999.',
+    );
+
+    const spur = await runToolContract(searchAlerts, { stateRoute: 'SR 510' });
+    expect((spur.structuredContent as { alerts: { alertId: number }[] }).alerts).toMatchObject([
+      { alertId: 728950 },
+    ]);
+  });
+
   it('counts strictly past end instants on the current page and keeps open alerts', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-28T00:00:00Z'));
@@ -382,13 +455,23 @@ describe('wsdot_get_toll_rates over the real service', () => {
       'SR 99, SR 167, I-405, SR 520',
     );
   });
+
+  it('matches all routes in a multi-route stateRoute filter and notes any unmatched route (#78)', async () => {
+    const result = await runToolContract(getTollRates, { stateRoute: 'I-5, SR 520' });
+    expect(trips(result)).toEqual(['520tp00422']);
+    expect((result.structuredContent as { notice: string }).notice).toContain('I-5');
+    expect((result.structuredContent as { notice: string }).notice).toContain('No tolled facility');
+  });
 });
 
 describe('upstream failures over the real service', () => {
   /** Swap the stubbed toll feed for a single failing response. */
   function serveTolls(response: Response) {
     http.restore();
-    http = createFetchMock([{ method: 'GET', match: TOLLS_URL, respond: response }]);
+    http = createFetchMock([
+      { method: 'GET', match: TOLLS_URL, respond: response },
+      { method: 'GET', match: TRIP_RATES_URL, respond: Response.json({ Trips: [] }) },
+    ]);
     http.install();
   }
 
@@ -425,7 +508,7 @@ describe('upstream failures over the real service', () => {
         operation: 'WSDOT Traffic API request',
       });
       expect(JSON.stringify(result)).not.toMatch(/TrafficApiService|fetchJson/);
-      expect(http.calls).toHaveLength(4);
+      expect(http.calls.filter((c) => TOLLS_URL.test(c.request.url))).toHaveLength(4);
     } finally {
       vi.useRealTimers();
     }

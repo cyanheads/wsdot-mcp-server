@@ -24,18 +24,27 @@ export interface FerryTerminal {
   terminalName?: string;
 }
 
-/** Raw ferry route from upstream API. */
+/** Raw ferry route from `Schedule/rest/routedetails/{TripDate}` (or `routes/{TripDate}`). */
 export interface RawFerryRoute {
+  /** Crossing duration in minutes as a numeric string (e.g. `"35"`), or `null` on Route 9. */
+  CrossingTime?: string | null;
   Description?: string | null;
+  /** Present on `routedetails` — intentionally omitted from `FerryRoute` (WSF marks vehicle Route 8 `true`). */
+  PassengerOnlyFlag?: boolean | null;
+  ReservationFlag?: boolean | null;
   RouteAbbrev?: string | null;
   RouteID?: number | null;
 }
 
 /** Normalized ferry route. */
 export interface FerryRoute {
+  /** Typical crossing time in minutes; absent on multi-stop Route 9 or when upstream omits/sends non-numeric values. */
+  crossingTimeInMinutes?: number;
   description?: string;
   routeAbbrev?: string;
   routeId?: number;
+  /** Whether WSF accepts vehicle reservations on this route. */
+  takesReservations?: boolean;
   /**
    * Directed terminal pairs the route serves on the trip date — `[]` when it serves none. Absent
    * only when upstream omitted the route's ID, which the lookup is keyed by.
@@ -100,9 +109,38 @@ export interface RawTerminalCombo {
 
 /** Raw ferry schedule response — times are nested under TerminalCombos[0].Times. */
 export interface RawFerrySchedule {
+  AllRoutes?: number[] | null;
   ScheduleID?: number | null;
   ScheduleName?: string | null;
   TerminalCombos?: RawTerminalCombo[] | null;
+}
+
+/** Raw schedule time adjustment from `Schedule/rest/timeadj`. */
+export interface RawTimeAdjustment {
+  AdjDateFrom?: string | null;
+  AdjDateThru?: string | null;
+  /** 1 = added sailing, 2 = cancelled sailing. */
+  AdjType?: number | null;
+  /** 1 = departing stop (including intermediate stops on Route 9), 2 = final arriving stop. */
+  DepArrIndicator?: number | null;
+  JourneyID?: number | null;
+  RouteID?: number | null;
+  TerminalID?: number | null;
+  TidalAdj?: boolean | null;
+  /** WCF date anchored on `1900-01-01` at `-08:00`; only the Pacific wall-clock hour/minute is meaningful. */
+  TimeToAdj?: string | null;
+  VesselID?: number | null;
+  VesselName?: string | null;
+}
+
+/** A scheduled sailing cancelled in WSF's `Schedule/rest/timeadj` feed. */
+export interface CancelledSailing {
+  departureTime: string;
+  departureTimeLocal: string;
+  serviceDate: string;
+  tidal?: boolean;
+  vesselId?: number;
+  vesselName?: string;
 }
 
 /** Normalized sailing. */
@@ -132,6 +170,18 @@ export interface FerrySchedule {
    */
   annotations?: string[];
   arrivingTerminalName?: string;
+  /**
+   * Set when `Schedule/rest/cacheflushdate` or `Schedule/rest/timeadj` failed while checking
+   * cancellations, so `cancelledSailings` is omitted. `detail` is a server-authored phrase naming
+   * the failure, e.g. "WSF answered HTTP 503".
+   */
+  cancellationsUnread?: { detail: string };
+  /**
+   * Scheduled sailings cancelled for this pair and date (from `Schedule/rest/timeadj`). `[]` when
+   * checked with none cancelled; omitted when cancellations could not be checked or upstream
+   * omitted `AllRoutes`.
+   */
+  cancelledSailings?: CancelledSailing[];
   departingTerminalName?: string;
   /**
    * Set when a remaining-sailings query needed the previous service day's schedule and could not
@@ -141,6 +191,8 @@ export interface FerrySchedule {
   previousServiceDayUnread?: { detail: string; serviceDate: string };
   /** Whether only today's remaining sailings were requested upstream — false for any other date. */
   remainingOnly: boolean;
+  /** Deduplicated WSF route IDs serving this pair on `tripDate` (from `AllRoutes`). */
+  routeIds?: number[];
   /** The pair-wide note as plain text, from the trip date's schedule. */
   sailingNotes?: string;
   sailings: Sailing[];
@@ -366,4 +418,60 @@ export interface FerryFares {
   combo: FareTerminalCombo;
   /** In WSF's order, which groups the lines by category. */
   fares: FareLineItem[];
+}
+
+/**
+ * Raw historical sailing from `Vessels/rest/vesselhistory/{VesselName}/{DateStart}/{DateEnd}`.
+ * `VesselId` is an internal history record key differing from fleet `VesselID` in
+ * `vessellocations` and schedules, and `Date` duplicates `ScheduledDepart`; both are intentionally
+ * omitted from {@link VesselHistorySailing}.
+ */
+export interface RawVesselHistoryEntry {
+  ActualDepart?: string | null;
+  Arriving?: string | null;
+  /** Duplicates `ScheduledDepart` on live responses — intentionally unmapped. */
+  Date?: string | null;
+  Departing?: string | null;
+  EstArrival?: string | null;
+  ScheduledDepart?: string | null;
+  Vessel?: string | null;
+  /** Internal history record key, not the fleet `vesselId` — intentionally unmapped. */
+  VesselId?: number | null;
+}
+
+/** Normalized historical sailing from `Vessels/rest/vesselhistory`. */
+export interface VesselHistorySailing {
+  actualDepart?: string;
+  actualDepartLocal?: string;
+  arriving?: string;
+  departing?: string;
+  estArrival?: string;
+  estArrivalLocal?: string;
+  scheduledDepart?: string;
+  scheduledDepartLocal?: string;
+  vessel?: string;
+}
+
+/** Options for querying historical sailings of one WSF vessel. */
+export interface VesselHistoryOptions {
+  arrivingTerminalId?: number;
+  dateEnd: string;
+  dateStart: string;
+  deadlineAt?: number;
+  departingTerminalId?: number;
+  vesselName: string;
+}
+
+/** Normalized historical sailings plus query metadata for a vessel and date range. */
+export interface VesselHistoryResult {
+  /** Normalized inclusive end date (`YYYY-MM-DD`). */
+  dateEnd: string;
+  /** Normalized inclusive start date (`YYYY-MM-DD`). */
+  dateStart: string;
+  /** Matching sailings in deterministic chronological order. */
+  sailings: VesselHistorySailing[];
+  /** Total sailings WSF returned for the vessel and date range before terminal filtering. */
+  unfilteredCount: number;
+  /** Trimmed vessel name as supplied by the caller. */
+  vesselName: string;
 }

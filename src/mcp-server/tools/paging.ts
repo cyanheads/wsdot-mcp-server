@@ -1,7 +1,7 @@
 /**
  * @fileoverview Shared pieces of the paged list tools (`wsdot_search_alerts`,
  * `wsdot_search_cameras`, `wsdot_get_travel_times`, `wsdot_get_toll_rates`,
- * `wsdot_get_terminal_space`). A page holds exactly `limit` rows, fewer only at the end of the
+ * `wsdot_get_terminal_space`, `wsdot_get_vessel_history`). A page holds exactly `limit` rows, fewer only at the end of the
  * matching set. A `limit` above the tool's maximum is clamped to it with a notice, or rejected
  * when WSDOT_CLAMP_LIMITS=false. Also here: slicing a page out of the matching set, the page text
  * `format()` renders, the continuation sentence, and the length cap on the traffic tools'

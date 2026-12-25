@@ -12,12 +12,13 @@ import {
   tripLookupFailure,
 } from '@/mcp-server/tools/ferry-trip-rejection.js';
 import { localThenUtc } from '@/mcp-server/tools/local-time.js';
-import { CALL_BUDGET_MS, getFerryApiService } from '@/services/ferry/ferry-service.js';
+import { getFerryApiService } from '@/services/ferry/ferry-service.js';
 import type { FerrySchedule } from '@/services/ferry/types.js';
+import { CALL_BUDGET_MS } from '@/services/wsdot-http.js';
 
 export const getFerrySchedule = tool('wsdot_get_ferry_schedule', {
   title: 'Get Ferry Schedule',
-  description: `Returns departure times for a specific WSF ferry route on a given date. Requires numeric terminal IDs — use wsdot_get_ferry_terminals to resolve terminal names to IDs; terminalPairs on wsdot_get_ferry_routes lists the pairs with service on a date. Set remainingOnly to true to show only future departures for today (useful for "next ferry" queries); a query after midnight also includes the previous service day's sailings still to depart, listed first. Each sailing's serviceDate names the service day whose schedule lists it. For future dates, all sailings for that day are returned. Each sailing carries its vessel ID, WSF's loading-rule code, and the pair's annotations that apply to it — notes such as "No interisland vehicles" that decide whether a sailing takes a car. Sailing times are ISO 8601 UTC, each beside a Local sibling (departureTimeLocal, arrivalTimeLocal) holding the same instant in Pacific time with its UTC offset — quote the Local form as the clock time. tripDate is the Pacific service day, so an evening sailing's UTC time carries the next calendar date. Cancellations are not carried here — WSF drops a cancelled sailing from the schedule instead of flagging it, so a listed sailing is not confirmation that it will run. Check wsdot_get_ferry_alerts for disruptions; those are scoped to a route, not an individual sailing.`,
+  description: `Returns departure times for a specific WSF ferry route on a given date. Requires numeric terminal IDs — use wsdot_get_ferry_terminals to resolve terminal names to IDs; terminalPairs on wsdot_get_ferry_routes lists the pairs with service on a date. Set remainingOnly to true to show only future departures for today (useful for "next ferry" queries); a query after midnight also includes the previous service day's sailings still to depart, listed first. Each sailing's serviceDate names the service day whose schedule lists it. For future dates, all sailings for that day are returned. Each sailing carries its vessel ID, WSF's loading-rule code, and the pair's annotations that apply to it — notes such as "No interisland vehicles" that decide whether a sailing takes a car. Sailing times are ISO 8601 UTC, each beside a Local sibling (departureTimeLocal, arrivalTimeLocal) holding the same instant in Pacific time with its UTC offset — quote the Local form as the clock time. tripDate is the Pacific service day, so an evening sailing's UTC time carries the next calendar date. Also returns routeIds for the pair (pass a routeId to wsdot_get_ferry_alerts to filter alerts to this route) and cancelledSailings from WSF schedule adjustments (retimed runs appear in cancelledSailings under their original departure time while replacements appear in sailings; omitted with a notice when cancellations could not be checked). Still check wsdot_get_ferry_alerts for cancellation causes and unscheduled or last-minute disruptions.`,
   annotations: { readOnlyHint: true },
   input: z.object({
     departingTerminalId: z
@@ -43,6 +44,12 @@ export const getFerrySchedule = tool('wsdot_get_ferry_schedule', {
   output: z.object({
     departingTerminalName: z.string().optional().describe('Departing terminal name.'),
     arrivingTerminalName: z.string().optional().describe('Arriving terminal name.'),
+    routeIds: z
+      .array(z.number().describe('Numeric WSF route ID.'))
+      .optional()
+      .describe(
+        'WSF route IDs serving this terminal pair on tripDate. Pass a routeId to wsdot_get_ferry_alerts to filter alerts to this route. Absent when upstream omits AllRoutes.',
+      ),
     annotations: z
       .array(z.string().describe('One note, as plain text.'))
       .optional()
@@ -117,6 +124,46 @@ export const getFerrySchedule = tool('wsdot_get_ferry_schedule', {
           ),
       )
       .describe('Scheduled sailings for this route and date.'),
+    cancelledSailings: z
+      .array(
+        z
+          .object({
+            departureTime: z
+              .string()
+              .describe(
+                'Originally scheduled departure time (ISO 8601, UTC). A sailing late in the Pacific service day carries the following UTC calendar date; departureTimeLocal carries the Pacific clock time.',
+              ),
+            departureTimeLocal: z
+              .string()
+              .describe(
+                'departureTime as Pacific time (America/Los_Angeles): ISO 8601 with its UTC offset — the form to quote as a clock time.',
+              ),
+            serviceDate: z
+              .string()
+              .describe('The Pacific service day (YYYY-MM-DD) the cancelled sailing belonged to.'),
+            vesselName: z
+              .string()
+              .optional()
+              .describe('Vessel originally assigned to the cancelled sailing.'),
+            vesselId: z
+              .number()
+              .optional()
+              .describe(
+                'ID of the assigned vessel — the same vesselId wsdot_get_vessel_locations reports.',
+              ),
+            tidal: z
+              .boolean()
+              .optional()
+              .describe('Whether WSF flagged this cancellation as a tidal adjustment.'),
+          })
+          .describe(
+            'One cancelled sailing from WSF schedule adjustments. Retimed runs appear here under their original departure time while replacement runs appear in sailings.',
+          ),
+      )
+      .optional()
+      .describe(
+        'Scheduled sailings cancelled for this pair and date (from WSF schedule adjustments). Retimed runs appear here while their replacements appear in sailings. Empty when checked with no cancellations; absent when cancellations could not be checked (see notice) or upstream omitted route metadata.',
+      ),
   }),
 
   enrichment: {
@@ -133,7 +180,7 @@ export const getFerrySchedule = tool('wsdot_get_ferry_schedule', {
       .string()
       .optional()
       .describe(
-        "Present when no sailings are found, or when the previous service day's late sailings could not be checked because its schedule could not be read.",
+        "Present when no sailings are found (or all sailings were cancelled), when the previous service day's late sailings could not be checked, or when scheduled cancellations could not be checked.",
       ),
   },
 
@@ -220,19 +267,29 @@ export const getFerrySchedule = tool('wsdot_get_ferry_schedule', {
       sailingsCount: schedule.sailings.length,
     });
 
-    const { previousServiceDayUnread, remainingOnly } = schedule;
+    const { cancellationsUnread, previousServiceDayUnread, remainingOnly } = schedule;
     ctx.enrich({ tripDate, remainingOnly, totalSailings: schedule.sailings.length });
+    const cancelledCount = schedule.cancelledSailings?.length ?? 0;
     const notices = [
       ...(schedule.sailings.length === 0
         ? [
-            remainingOnly
-              ? `No remaining sailings today for this terminal pair (${tripDate}). The last sailing may have departed — check wsdot_get_ferry_schedule without remainingOnly for the full day's schedule.`
-              : `No sailings found for this terminal pair on ${tripDate}. Check the pair against terminalPairs from wsdot_get_ferry_routes for ${tripDate}.`,
+            cancelledCount > 0
+              ? remainingOnly
+                ? `All remaining sailings today for this terminal pair (${tripDate}) have been cancelled (${cancelledCount} listed in cancelledSailings). Check wsdot_get_ferry_alerts for causes and replacement service.`
+                : `All scheduled sailings for this terminal pair on ${tripDate} have been cancelled (${cancelledCount} listed in cancelledSailings). Check wsdot_get_ferry_alerts for causes and replacement service.`
+              : remainingOnly
+                ? `No remaining sailings today for this terminal pair (${tripDate}). The last sailing may have departed — check wsdot_get_ferry_schedule without remainingOnly for the full day's schedule.`
+                : `No sailings found for this terminal pair on ${tripDate}. Check the pair against terminalPairs from wsdot_get_ferry_routes for ${tripDate}.`,
           ]
         : []),
       ...(previousServiceDayUnread
         ? [
             `The previous service day's (${previousServiceDayUnread.serviceDate}) late sailings could not be checked: WSF's schedule for that day could not be read (${previousServiceDayUnread.detail}), so any of them still to depart are missing from this list. Call again to include them.`,
+          ]
+        : []),
+      ...(cancellationsUnread
+        ? [
+            `Scheduled cancellations could not be checked (${cancellationsUnread.detail}), so cancelledSailings is omitted; check wsdot_get_ferry_alerts for disruptions.`,
           ]
         : []),
     ];
@@ -241,9 +298,13 @@ export const getFerrySchedule = tool('wsdot_get_ferry_schedule', {
     return {
       departingTerminalName: schedule.departingTerminalName,
       arrivingTerminalName: schedule.arrivingTerminalName,
+      ...(schedule.routeIds !== undefined && { routeIds: schedule.routeIds }),
       ...(schedule.annotations && { annotations: schedule.annotations }),
       ...(schedule.sailingNotes && { sailingNotes: schedule.sailingNotes }),
       sailings: schedule.sailings,
+      ...(schedule.cancelledSailings !== undefined && {
+        cancelledSailings: schedule.cancelledSailings,
+      }),
     };
   },
 
@@ -261,6 +322,13 @@ export const getFerrySchedule = tool('wsdot_get_ferry_schedule', {
       lines.push(`**From:** ${escapeMarkdownInline(result.departingTerminalName)}`);
     if (result.arrivingTerminalName)
       lines.push(`**To:** ${escapeMarkdownInline(result.arrivingTerminalName)}`);
+    if (result.routeIds !== undefined) {
+      lines.push(
+        result.routeIds.length > 0
+          ? `**Route IDs:** ${result.routeIds.join(', ')}`
+          : '**Route IDs:** none listed',
+      );
+    }
     if (result.sailingNotes)
       lines.push(`**Sailing notes:** ${escapeMarkdownInline(result.sailingNotes)}`);
     if (result.annotations?.length === 0) {
@@ -272,7 +340,11 @@ export const getFerrySchedule = tool('wsdot_get_ferry_schedule', {
     lines.push('');
 
     if (result.sailings.length === 0) {
-      lines.push('No sailings found for this route and date.');
+      lines.push(
+        result.cancelledSailings && result.cancelledSailings.length > 0
+          ? 'No scheduled sailings running for this route and date (see cancelled sailings below).'
+          : 'No sailings found for this route and date.',
+      );
     } else {
       for (const s of result.sailings) {
         const dep = escapeMarkdownInline(
@@ -295,6 +367,28 @@ export const getFerrySchedule = tool('wsdot_get_ferry_schedule', {
           `- ${dep}${arr} | serviceDate ${s.serviceDate}${details.map((d) => ` | ${d}`).join('')}`,
         );
         for (const i of s.annotationIndexes ?? []) lines.push(note(i, '  '));
+      }
+    }
+
+    if (result.cancelledSailings !== undefined) {
+      lines.push('');
+      if (result.cancelledSailings.length === 0) {
+        lines.push('**Cancelled sailings:** none');
+      } else {
+        lines.push('### Cancelled Sailings');
+        for (const c of result.cancelledSailings) {
+          const dep = escapeMarkdownInline(localThenUtc(c.departureTime, c.departureTimeLocal));
+          const vessel = [c.vesselName, c.vesselId != null ? `(vesselId ${c.vesselId})` : undefined]
+            .filter(Boolean)
+            .join(' ');
+          const details = [
+            vessel ? escapeMarkdownInline(vessel) : undefined,
+            typeof c.tidal === 'boolean' ? `tidal: ${c.tidal}` : undefined,
+          ].filter(Boolean);
+          lines.push(
+            `- ${dep} | serviceDate ${c.serviceDate}${details.map((d) => ` | ${d}`).join('')}`,
+          );
+        }
       }
     }
     return [{ type: 'text', text: lines.join('\n') }];

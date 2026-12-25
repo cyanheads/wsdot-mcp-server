@@ -8,13 +8,23 @@ import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { escapeMarkdownInline } from '@cyanheads/mcp-ts-core/utils';
 import { localThenUtc } from '@/mcp-server/tools/local-time.js';
 import { getFerryApiService } from '@/services/ferry/ferry-service.js';
+import { CALL_BUDGET_MS } from '@/services/wsdot-http.js';
 
 export const getFerryAlerts = tool('wsdot_get_ferry_alerts', {
   title: 'Get Ferry Alerts',
   description:
-    'Returns active WSF ferry service disruptions, delays, and bulletins. Each alert carries a one-line summary plus the bulletin title, kind, and full body — the body is where detail such as a replacement sailing appears. Each alert includes impacted route IDs — cross-reference with wsdot_get_ferry_routes to resolve route IDs to human-readable route names. Some IDs (seasonal, San Juan interisland, or international Sidney B.C. routes) may not appear in wsdot_get_ferry_routes for a given date.',
+    'Returns active WSF ferry service disruptions, delays, and bulletins. Optionally filter to one route via routeId (from wsdot_get_ferry_schedule routeIds or wsdot_get_ferry_routes routeId) — fleet-wide alerts (affectsAllRoutes: true) and alerts with no listed routes are always included. Each alert carries a one-line summary plus the bulletin title, kind, and full body — the body is where detail such as a replacement sailing appears. Each alert includes impacted route IDs — cross-reference with wsdot_get_ferry_routes to resolve route IDs to human-readable route names. Some IDs (seasonal, San Juan interisland, or international Sidney B.C. routes) may not appear in wsdot_get_ferry_routes for a given date.',
   annotations: { readOnlyHint: true },
-  input: z.object({}),
+  input: z.object({
+    routeId: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        'Filter alerts to a specific WSF route ID (from wsdot_get_ferry_schedule routeIds or wsdot_get_ferry_routes routeId). Fleet-wide alerts (affectsAllRoutes: true) and alerts with no listed routes are always retained. Omit to return all active alerts.',
+      ),
+  }),
   output: z.object({
     alerts: z
       .array(
@@ -66,11 +76,21 @@ export const getFerryAlerts = tool('wsdot_get_ferry_alerts', {
   }),
 
   enrichment: {
-    totalCount: z.number().describe('Total number of active alerts.'),
+    totalCount: z
+      .number()
+      .describe(
+        'Number of alerts returned (matching routeId plus fleet-wide and unscoped alerts when filtered, or all active alerts when unfiltered).',
+      ),
+    routeFilter: z
+      .number()
+      .optional()
+      .describe('The route ID filter applied, or absent if no filter was used.'),
     notice: z
       .string()
       .optional()
-      .describe('Optional notice when no alerts are active. Absent when alerts are present.'),
+      .describe(
+        'Present when no alerts are active, or when routeId filtering is applied (reporting matched vs total active counts and whether only fleet-wide/unscoped alerts matched). Absent on unfiltered calls with active alerts.',
+      ),
   },
 
   errors: [
@@ -78,6 +98,15 @@ export const getFerryAlerts = tool('wsdot_get_ferry_alerts', {
       reason: 'api_unavailable',
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'WSF Ferry API is unreachable or returns a non-2xx response after retries.',
+      retryable: true,
+      recovery:
+        'Retry in 30 seconds. If the issue persists, check wsdot.wa.gov/ferries for service status.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'retry_deadline_exceeded',
+      code: JsonRpcErrorCode.Timeout,
+      when: `The WSF Ferry API request did not finish within its ${CALL_BUDGET_MS / 1000}-second budget, retries included.`,
       retryable: true,
       recovery:
         'Retry in 30 seconds. If the issue persists, check wsdot.wa.gov/ferries for service status.',
@@ -94,13 +123,47 @@ export const getFerryAlerts = tool('wsdot_get_ferry_alerts', {
     },
   ],
 
-  async handler(_input, ctx) {
-    const alerts = await getFerryApiService().getAlerts(ctx);
-    ctx.log.info('Ferry alerts fetched', { count: alerts.length });
+  async handler(input, ctx) {
+    const all = await getFerryApiService().getAlerts(ctx);
+    const { routeId } = input;
+    const alerts =
+      routeId != null
+        ? all.filter(
+            (a) =>
+              a.impactedRouteIds.includes(routeId) ||
+              a.affectsAllRoutes === true ||
+              a.impactedRouteIds.length === 0,
+          )
+        : all;
 
-    ctx.enrich({ totalCount: alerts.length });
-    if (alerts.length === 0) {
+    ctx.log.info('Ferry alerts fetched', {
+      total: all.length,
+      count: alerts.length,
+      ...(routeId != null && { routeId }),
+    });
+
+    ctx.enrich({
+      totalCount: alerts.length,
+      ...(routeId != null && { routeFilter: routeId }),
+    });
+
+    if (all.length === 0) {
       ctx.enrich.notice('No active ferry service alerts at this time.');
+    } else if (routeId != null) {
+      const directMatches = alerts.filter((a) => a.impactedRouteIds.includes(routeId)).length;
+      if (alerts.length === 0) {
+        ctx.enrich.notice(
+          `0 of ${all.length} active alerts apply to route ${routeId}. Omit routeId for all of them.`,
+        );
+      } else if (directMatches === 0) {
+        ctx.enrich.notice(
+          `No active alert specifically names route ${routeId}; returning ${alerts.length} of ${all.length} active alerts that are fleet-wide or unscoped. Omit routeId for all of them.`,
+        );
+      } else {
+        ctx.enrich.notice(
+          `${alerts.length} of ${all.length} active alerts apply to route ${routeId}. Omit routeId for all of them.`,
+        );
+      }
     }
 
     return { alerts };

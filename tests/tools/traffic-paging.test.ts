@@ -10,7 +10,7 @@
 
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { wireError } from '../helpers/assertions.js';
+import { wireError, wireText } from '../helpers/assertions.js';
 
 const mockService = {
   searchAlerts: vi.fn(),
@@ -59,13 +59,6 @@ function enrichmentOf(result: WireResult) {
     hasMore: sc.hasMore as boolean,
     notice: sc.notice as string,
   };
-}
-
-/** Every text block of `content[]`, joined: the rendered rows and the enrichment trailer. */
-function textOf(result: WireResult): string {
-  return result.content
-    .map((block) => ('text' in block && typeof block.text === 'string' ? block.text : ''))
-    .join('\n');
 }
 
 interface PagingCase {
@@ -149,7 +142,8 @@ const cases: PagingCase[] = [
   {
     name: 'wsdot_get_toll_rates',
     run: (input) => runToolContract(getTollRates, input),
-    stub: (rows) => mockService.getTollRates.mockResolvedValue(rows),
+    stub: (rows) =>
+      mockService.getTollRates.mockResolvedValue({ rates: rows, tripRates: { kind: 'read' } }),
     row: (i, textBytes) => ({
       tripName: `Trip ${pad(i)}`,
       stateRoute: '520',
@@ -179,7 +173,7 @@ describe.each(cases)('$name — paging', (c) => {
     const result = await c.run({ limit: 500 });
     expect(result.isError).toBeFalsy();
     expect(c.markers(result)).toEqual(range(0, 200));
-    expect(textOf(result).match(/^### /gm)).toHaveLength(200);
+    expect(wireText(result).match(/^### /gm)).toHaveLength(200);
 
     const enrichment = enrichmentOf(result);
     expect(enrichment).toMatchObject({ totalCount: 200, hasMore: false, nextOffset: null });

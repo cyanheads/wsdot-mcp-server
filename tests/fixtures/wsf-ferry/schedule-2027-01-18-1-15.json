@@ -1,0 +1,99 @@
+{
+  "ScheduleID": 199,
+  "ScheduleName": "Winter 2027",
+  "ScheduleSeason": 3,
+  "SchedulePDFUrl": "http://www.wsdot.wa.gov/ferries/pdf/2027Winter.pdf",
+  "ScheduleStart": "/Date(1798358400000-0800)/",
+  "ScheduleEnd": "/Date(1805526000000-0700)/",
+  "AllRoutes": [9],
+  "TerminalCombos": [
+    {
+      "DepartingTerminalID": 1,
+      "DepartingTerminalName": "Anacortes",
+      "ArrivingTerminalID": 15,
+      "ArrivingTerminalName": "Orcas Island",
+      "SailingNotes": "",
+      "Annotations": [],
+      "Times": [
+        {
+          "DepartingTime": "/Date(1800279000000-0800)/",
+          "ArrivingTime": "/Date(1800282300000-0800)/",
+          "LoadingRule": 3,
+          "VesselID": 28,
+          "VesselName": "Sealth",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [9],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1800286200000-0800)/",
+          "ArrivingTime": "/Date(1800289800000-0800)/",
+          "LoadingRule": 3,
+          "VesselID": 38,
+          "VesselName": "Yakima",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 2,
+          "Routes": [9],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1800295500000-0800)/",
+          "ArrivingTime": "/Date(1800300000000-0800)/",
+          "LoadingRule": 3,
+          "VesselID": 69,
+          "VesselName": "Samish",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 3,
+          "Routes": [9],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1800302100000-0800)/",
+          "ArrivingTime": "/Date(1800306000000-0800)/",
+          "LoadingRule": 3,
+          "VesselID": 28,
+          "VesselName": "Sealth",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [9],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1800314400000-0800)/",
+          "ArrivingTime": "/Date(1800317700000-0800)/",
+          "LoadingRule": 3,
+          "VesselID": 28,
+          "VesselName": "Sealth",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [9],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1800324300000-0800)/",
+          "ArrivingTime": "/Date(1800328200000-0800)/",
+          "LoadingRule": 3,
+          "VesselID": 28,
+          "VesselName": "Sealth",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [9],
+          "AnnotationIndexes": []
+        },
+        {
+          "DepartingTime": "/Date(1800333600000-0800)/",
+          "ArrivingTime": "/Date(1800337500000-0800)/",
+          "LoadingRule": 3,
+          "VesselID": 28,
+          "VesselName": "Sealth",
+          "VesselHandicapAccessible": true,
+          "VesselPositionNum": 1,
+          "Routes": [9],
+          "AnnotationIndexes": []
+        }
+      ],
+      "AnnotationsIVR": []
+    }
+  ]
+}

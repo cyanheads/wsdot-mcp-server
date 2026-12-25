@@ -1,0 +1,62 @@
+[
+  {
+    "VesselId": 1088,
+    "Vessel": "Wenatchee",
+    "Departing": "Bainbridge",
+    "Arriving": "Colman",
+    "ScheduledDepart": "/Date(1793516400000-0700)/",
+    "ActualDepart": "/Date(1793516515000-0700)/",
+    "EstArrival": "/Date(1793518498000-0700)/",
+    "Date": "/Date(1793516400000-0700)/"
+  },
+  {
+    "VesselId": 1088,
+    "Vessel": "Wenatchee",
+    "Departing": "Colman",
+    "Arriving": "Bainbridge",
+    "ScheduledDepart": "/Date(1793519100000-0700)/",
+    "ActualDepart": "/Date(1793519335000-0700)/",
+    "EstArrival": "/Date(1793524796000-0700)/",
+    "Date": "/Date(1793519100000-0700)/"
+  },
+  {
+    "VesselId": 1088,
+    "Vessel": "Wenatchee",
+    "Departing": "Bainbridge",
+    "Arriving": "Colman",
+    "ScheduledDepart": "/Date(1793525100000-0700)/",
+    "ActualDepart": "/Date(1793525429000-0700)/",
+    "EstArrival": "/Date(1793523807000-0700)/",
+    "Date": "/Date(1793525100000-0700)/"
+  },
+  {
+    "VesselId": 1088,
+    "Vessel": "Wenatchee",
+    "Departing": "Colman",
+    "Arriving": "Bainbridge",
+    "ScheduledDepart": "/Date(1793527800000-0700)/",
+    "ActualDepart": "/Date(1793524443000-0700)/",
+    "EstArrival": "/Date(1793526353000-0700)/",
+    "Date": "/Date(1793527800000-0700)/"
+  },
+  {
+    "VesselId": 1088,
+    "Vessel": "Wenatchee",
+    "Departing": "Bainbridge",
+    "Arriving": "Colman",
+    "ScheduledDepart": "/Date(1793539200000-0700)/",
+    "ActualDepart": "/Date(1793539281000-0700)/",
+    "EstArrival": "/Date(1793541258000-0700)/",
+    "Date": "/Date(1793539200000-0700)/"
+  },
+  {
+    "VesselId": 1088,
+    "Vessel": "Wenatchee",
+    "Departing": "Colman",
+    "Arriving": "Bainbridge",
+    "ScheduledDepart": "/Date(1793542200000-0700)/",
+    "ActualDepart": "/Date(1793542349000-0700)/",
+    "EstArrival": "/Date(1793544240000-0700)/",
+    "Date": "/Date(1793542200000-0700)/"
+  }
+]

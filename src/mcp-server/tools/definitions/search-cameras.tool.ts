@@ -17,8 +17,16 @@ import {
   withClampNotice,
   withContinuation,
 } from '@/mcp-server/tools/paging.js';
+import {
+  foldDashes,
+  formatRoute,
+  formatWrongTypeNotice,
+  parsedRouteMatchesRoad,
+  parseRouteFilter,
+} from '@/services/traffic/route-match.js';
 import { byIdThenContent } from '@/services/traffic/stable-order.js';
 import { getTrafficApiService } from '@/services/traffic/traffic-service.js';
+import { CALL_BUDGET_MS } from '@/services/wsdot-http.js';
 
 const LIMIT: PageLimitSpec = {
   tool: 'wsdot_search_cameras',
@@ -88,7 +96,7 @@ export const searchCameras = tool('wsdot_search_cameras', {
       .max(MAX_FILTER_LENGTH)
       .optional()
       .describe(
-        'State route to filter by. Accepts natural forms — "I-90", "90", "090", "SR 520", "520" — matched case- and space-insensitively to the route number. Camera road names carry a route-type prefix, which is compared when the filter carries one too: "SR 26" excludes US 26, while a bare "26" returns both. A lettered suffix is part of the route, so "US 97" excludes US 97A. Omit to include all routes.',
+        'State route to filter by. Accepts natural forms — "I-90", "90", "090", "SR 520", "520", "I-90E", "I-405NB" — or multiple routes separated by ",", ";", "/", "&", "and", or "or" (e.g. "I-5, SR 520"), matched case-, dash-, and space-insensitively to the route number. Camera road names carry a route-type prefix, which is compared when the filter carries one too: "SR 26" excludes US 26, while a bare "26" returns both. Alternate suffixes ("A"/"AR") are part of the route so "US 97" excludes US 97A, whereas WSDOT spur/couplet codes and compass direction suffixes ("I-405NB") match the base route. Omit to include all routes.',
       ),
     region: z
       .string()
@@ -114,7 +122,7 @@ export const searchCameras = tool('wsdot_search_cameras', {
       .max(MAX_FILTER_LENGTH)
       .optional()
       .describe(
-        'Words to find in the camera title, as WSDOT wrote it. Case-insensitive; every whitespace-separated word must appear, in any order — "Snoqualmie" returns "Snoqualmie Summit" and "East Snoqualmie Summit" but not a nearby camera titled "Hyak". Most titles lead with route and milepost ("I-90 at MP 52: …"), so filter a route with stateRoute rather than here. Combines with the other filters. Omit to include every title.',
+        'Words to find in the camera title, as WSDOT wrote it. Case- and dash-insensitive (Unicode dashes match "-"); every whitespace-separated word must appear, in any order — "Snoqualmie" returns "Snoqualmie Summit" and "East Snoqualmie Summit" but not a nearby camera titled "Hyak". Most titles lead with route and milepost ("I-90 at MP 52: …"), so filter a route with stateRoute rather than here. Combines with the other filters. Omit to include every title.',
       ),
     offset: z
       .number()
@@ -154,7 +162,7 @@ export const searchCameras = tool('wsdot_search_cameras', {
       .string()
       .optional()
       .describe(
-        'Informational note about the page window, image ownership, or empty results. Ends with the applied limit when a larger one was clamped. Absent when not applicable.',
+        'Informational note about the page window, image ownership, unmatched routes in a multi-route filter, wrong-route-type guidance when the feed lists a requested number under another prefix (e.g. "SR 101" → "US 101"), or empty results. Ends with the applied limit when a larger one was clamped. Absent when not applicable.',
       ),
   },
 
@@ -181,6 +189,15 @@ export const searchCameras = tool('wsdot_search_cameras', {
       reason: 'api_unavailable',
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'WSDOT Traffic API is unreachable or returns a non-2xx response after retries.',
+      retryable: true,
+      recovery:
+        'Retry in 30 seconds. If the issue persists, check wsdot.wa.gov for service status.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'retry_deadline_exceeded',
+      code: JsonRpcErrorCode.Timeout,
+      when: `The WSDOT Traffic API request did not finish within its ${CALL_BUDGET_MS / 1000}-second budget, retries included.`,
       retryable: true,
       recovery:
         'Retry in 30 seconds. If the issue persists, check wsdot.wa.gov for service status.',
@@ -236,16 +253,17 @@ export const searchCameras = tool('wsdot_search_cameras', {
       ...(input.startMilepost != null && { startMilepost: input.startMilepost }),
       ...(input.endMilepost != null && { endMilepost: input.endMilepost }),
     };
-    const { cameras: fetched, absentRegion } = await getTrafficApiService().searchCameras(
-      cameraFilters,
-      ctx,
-    );
+    const {
+      cameras: fetched,
+      absentRegion,
+      wrongTypeRoutes,
+    } = await getTrafficApiService().searchCameras(cameraFilters, ctx);
 
-    // Every word must appear somewhere in the title; a camera with no title cannot match.
-    const tokens = titleContains?.toLowerCase().split(/\s+/);
+    // Every word must appear somewhere in the dash-folded title; a camera with no title cannot match.
+    const tokens = titleContains ? foldDashes(titleContains).toLowerCase().split(/\s+/) : undefined;
     const matched = tokens
       ? fetched.filter((c) => {
-          const title = c.title?.toLowerCase();
+          const title = c.title != null ? foldDashes(c.title).toLowerCase() : undefined;
           return title != null && tokens.every((t) => title.includes(t));
         })
       : fetched;
@@ -253,6 +271,33 @@ export const searchCameras = tool('wsdot_search_cameras', {
     // The camera feed serves one camera set in more than one row order, so a given offset is only
     // reproducible once the rows are ordered here. Cameras with no cameraId sort last.
     const allCameras = matched.toSorted(byIdThenContent((c) => c.cameraId));
+
+    const parsedRoute = stateRoute ? parseRouteFilter(stateRoute) : undefined;
+    const hasOtherFilters =
+      region !== undefined ||
+      input.startMilepost != null ||
+      input.endMilepost != null ||
+      titleContains !== undefined;
+    const wrongTypeSet = new Set((wrongTypeRoutes ?? []).map((w) => w.requested));
+    const wrongTypeNotices = (wrongTypeRoutes ?? []).map((w) =>
+      formatWrongTypeNotice(w, 'camera', 'cameras', { hasOtherFilters }),
+    );
+    const unmatchedOther =
+      parsedRoute && parsedRoute.routes.length > 1
+        ? parsedRoute.routes
+            .filter(
+              (route) =>
+                !wrongTypeSet.has(formatRoute(route)) &&
+                !allCameras.some(
+                  (c) => c.roadName != null && parsedRouteMatchesRoad(route, c.roadName),
+                ),
+            )
+            .map(formatRoute)
+        : [];
+    const perRouteParts = [
+      ...wrongTypeNotices,
+      ...(unmatchedOther.length > 0 ? [`No cameras matched ${unmatchedOther.join(', ')}.`] : []),
+    ];
 
     const appliedFilters = { ...cameraFilters, ...(titleContains && { titleContains }) };
 
@@ -276,7 +321,14 @@ export const searchCameras = tool('wsdot_search_cameras', {
     if (totalCount === 0) {
       let notice = 'No camera data available statewide.';
       if (absentRegion) {
-        notice = `No cameras in region ${absentRegion} are currently listed in the WSDOT feed.`;
+        notice = [
+          `No cameras in region ${absentRegion} are currently listed in the WSDOT feed.`,
+          ...wrongTypeNotices,
+        ].join(' ');
+      } else if (wrongTypeNotices.length > 0) {
+        notice = perRouteParts.join(' ');
+      } else if (unmatchedOther.length > 0) {
+        notice = `No cameras matched the applied filters (no matches for ${unmatchedOther.join(', ')}). Try removing the stateRoute, region, milepost, or titleContains filters.`;
       } else if (Object.keys(appliedFilters).length > 0) {
         notice =
           'No cameras matched the applied filters. Try removing the stateRoute, region, milepost, or titleContains filters.';
@@ -290,7 +342,8 @@ export const searchCameras = tool('wsdot_search_cameras', {
         ),
       );
     } else {
-      const shown = `Showing cameras ${offset + 1}–${offset + cameras.length} of ${totalCount}. Camera images belong to the owner each camera lists, and to WSDOT when none is listed.`;
+      const routeNote = perRouteParts.length > 0 ? ` ${perRouteParts.join(' ')}` : '';
+      const shown = `Showing cameras ${offset + 1}–${offset + cameras.length} of ${totalCount}. Camera images belong to the owner each camera lists, and to WSDOT when none is listed.${routeNote}`;
       ctx.enrich.notice(withClampNotice(withContinuation(shown, nextOffset), page));
     }
 

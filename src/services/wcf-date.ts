@@ -11,6 +11,9 @@ import { nonBlank } from '@/services/text-field.js';
 /** Decoded dates before this year are treated as the .NET `DateTime.MinValue` "no timestamp" sentinel. */
 const MIN_VALID_YEAR = 1900;
 
+/** WCF JSON date literal: `/Date(ms)/` or `/Date(ms±HHMM)/`. */
+const WCF_DATE = /^\/Date\((-?\d+)(?:[+-]\d{4})?\)\/$/;
+
 /**
  * Pacific wall-clock parts of an instant from the `America/Los_Angeles` zone rules, so the result
  * never depends on the process `TZ` (the production image runs in UTC). `h23` renders midnight as 00.
@@ -35,6 +38,32 @@ const ISO_INSTANT =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?<seconds>:\d{2}(?<fraction>\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 /**
+ * Caller-supplied ISO 8601 date or date-time accepted by Pacific timestamp parsers:
+ * `YYYY-MM-DD`, `YYYY-MM-DDTHH:mm[:ss[.fff...]][Z|±HH:MM|±HHMM]` (space separator and lowercase
+ * `t`/`z` allowed). Bounded fixed-width tokens only — linear on any input.
+ */
+const ISO_CALLER_DATE_TIME =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|z|[+-]\d{2}:?\d{2})?)?$/;
+
+/** Pacific UTC offsets in minutes, tried PDT first so fall-back ambiguous times pick the first occurrence. */
+const PACIFIC_OFFSET_MINUTES = [-420, -480] as const;
+
+/**
+ * Reports whether a raw upstream date value is a WCF JSON date representing the .NET
+ * `DateTime.MinValue` "no timestamp" sentinel (UTC year before 1900, e.g.
+ * `/Date(-62135568000000-0800)/`). Absent, null, blank, non-WCF, or unparseable values return
+ * `false` so sparse payloads omitting a timestamp are never mistaken for the sentinel.
+ */
+export function isWcfMinValue(raw: string | null | undefined): boolean {
+  const value = nonBlank(raw);
+  if (value == null) return false;
+  const match = WCF_DATE.exec(value);
+  if (!match) return false;
+  const date = new Date(Number(match[1]));
+  return !Number.isNaN(date.getTime()) && date.getUTCFullYear() < MIN_VALID_YEAR;
+}
+
+/**
  * Decode a WCF JSON date string (`/Date(ms±offset)/`) to an ISO 8601 UTC string.
  *
  * - `null` / `undefined`, or a blank or whitespace-only string → `undefined` (the {@link nonBlank}
@@ -47,7 +76,7 @@ const ISO_INSTANT =
 export function decodeWcfDate(raw: string | null | undefined): string | undefined {
   const value = nonBlank(raw);
   if (value == null) return;
-  const match = /^\/Date\((-?\d+)(?:[+-]\d{4})?\)\/$/.exec(value);
+  const match = WCF_DATE.exec(value);
   if (!match) return value;
   const date = new Date(Number(match[1]));
   if (Number.isNaN(date.getTime()) || date.getUTCFullYear() < MIN_VALID_YEAR) return;
@@ -117,4 +146,105 @@ export function wcfDateFieldWithLocal<K extends string>(
   return { [key]: utc, ...(local != null && { [`${key}Local`]: local }) } as Partial<
     Record<K | `${K}Local`, string>
   >;
+}
+
+/**
+ * Parse a caller-supplied ISO 8601 date or date-time string to epoch milliseconds.
+ *
+ * - Accepts `YYYY-MM-DD`, `YYYY-MM-DDTHH:mm[:ss[.fff...]][Z|±HH:MM|±HHMM]` (space separator and
+ *   lowercase `t`/`z` allowed; surrounding whitespace trimmed).
+ * - Rejects nonexistent calendar dates (e.g. `2026-02-30`), out-of-range clock/offset fields,
+ *   and years before 1900 (returns `undefined`).
+ * - Values with an explicit `Z` or `±HH:MM` offset resolve to that exact UTC instant.
+ * - Zoneless values (including date-only `YYYY-MM-DD`, taken as `00:00:00`) are interpreted in
+ *   `America/Los_Angeles`, independent of process `TZ`: fall-back ambiguous times resolve to the
+ *   first (PDT) occurrence, and spring-forward nonexistent gap times advance by one hour.
+ */
+export function parsePacificDateTime(raw: string): number | undefined {
+  const value = nonBlank(raw);
+  if (value == null) return;
+  const match = ISO_CALLER_DATE_TIME.exec(value);
+  if (!match) return;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = match[4] !== undefined ? Number(match[4]) : 0;
+  const minute = match[5] !== undefined ? Number(match[5]) : 0;
+  const second = match[6] !== undefined ? Number(match[6]) : 0;
+  const frac = match[7];
+  const msPart = frac !== undefined ? Number(frac.slice(0, 3).padEnd(3, '0')) : 0;
+  const zone = match[8];
+
+  if (
+    year < MIN_VALID_YEAR ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  ) {
+    return;
+  }
+
+  // Verify the calendar date exists (e.g. rejects 2026-02-29 and 2026-04-31).
+  const check = new Date(Date.UTC(year, month - 1, day, hour, minute, second, msPart));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return;
+  }
+  const baseUtcMs = check.getTime();
+
+  if (zone !== undefined) {
+    if (zone === 'Z' || zone === 'z') return baseUtcMs;
+    const sign = zone.startsWith('-') ? -1 : 1;
+    const digits = zone.slice(1).replaceAll(':', '');
+    const offH = Number(digits.slice(0, 2));
+    const offM = Number(digits.slice(2, 4));
+    if (offH > 23 || offM > 59) return;
+    const offsetMinutes = sign * (offH * 60 + offM);
+    return baseUtcMs - offsetMinutes * 60_000;
+  }
+
+  // Zoneless wall-clock time in America/Los_Angeles: try PDT (-07:00) then PST (-08:00).
+  const expectedDate = `${match[1]}-${match[2]}-${match[3]}`;
+  for (const offsetMinutes of PACIFIC_OFFSET_MINUTES) {
+    const candidateMs = baseUtcMs - offsetMinutes * 60_000;
+    const at = pacificParts(candidateMs);
+    if (
+      `${at.year}-${at.month}-${at.day}` === expectedDate &&
+      Number(at.hour) === hour &&
+      Number(at.minute) === minute &&
+      Number(at.second) === second
+    ) {
+      return candidateMs;
+    }
+  }
+
+  // Spring-forward nonexistent wall-clock hour (02:00–02:59 on March DST Sunday):
+  // interpret at the preceding standard offset (-08:00), advancing into 03:00–03:59 PDT.
+  return baseUtcMs - -480 * 60_000;
+}
+
+/**
+ * Format an epoch-ms instant as WSDOT's Pacific wall-clock query parameter (`MM/DD/YYYY HH:mm:ss`)
+ * in `America/Los_Angeles`, independent of process `TZ`.
+ */
+export function formatWsdotPacificDateTime(ms: number): string {
+  const at = pacificParts(ms);
+  return `${at.month}/${at.day}/${at.year} ${at.hour}:${at.minute}:${at.second}`;
+}
+
+/**
+ * Format an epoch-ms instant as an ISO 8601 string with its `America/Los_Angeles` UTC offset at
+ * second precision (`2026-12-24T07:00:38-08:00`), independent of process `TZ`.
+ */
+export function formatPacificIso(ms: number): string {
+  const at = pacificParts(ms);
+  return `${at.year}-${at.month}-${at.day}T${at.hour}:${at.minute}:${at.second}${at.timeZoneName?.slice(3)}`;
 }
