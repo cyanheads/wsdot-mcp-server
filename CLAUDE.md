@@ -2,9 +2,9 @@
 
 **Server:** @cyanheads/wsdot-mcp-server
 **Version:** 0.7.0
-**Framework:** [@cyanheads/mcp-ts-core](https://www.npmjs.com/package/@cyanheads/mcp-ts-core) `^0.13.24`
+**Framework:** [@cyanheads/mcp-ts-core](https://www.npmjs.com/package/@cyanheads/mcp-ts-core) `^0.13.27`
 **Engines:** Bun ≥1.4.4, Node ≥24.0.0
-**MCP SDK:** `@modelcontextprotocol/server` ^2.4.0 (protocol revisions 2026-07-28 and 2025-*)
+**MCP SDK:** `@modelcontextprotocol/server` ^2.5.0 (protocol revisions 2026-07-28 and 2025-*)
 **Zod:** ^4.6.7
 
 > **Read the framework docs first:** `node_modules/@cyanheads/mcp-ts-core/CLAUDE.md` contains the full API reference — builders, Context, error codes, exports, patterns. This file covers server-specific conventions only.
@@ -169,15 +169,21 @@ See framework CLAUDE.md and the `api-errors` skill for the full auto-classificat
 
 ```text
 src/
-  index.ts                              # createApp() entry point — 13 tools, 2 services
+  index.ts                              # createApp() entry point — 15 tools, 2 services
   config/
     server-config.ts                    # WSDOT_ACCESS_CODE (Zod schema) and WSDOT_CLAMP_LIMITS (read on every call) env vars
   services/
+    wsdot-http.ts                       # Shared WSDOT/WSF HTTP boundary — 50 s call budget, retries, body/shape checks, credential scrubbing
+    wcf-date.ts                         # WCF date decoding, DateTime.MinValue detection, Pacific wall-clock formatting/parsing
+    text-field.ts                       # Blank-string trimming and HTML-to-plain-text field helpers
+    html-text.ts                        # Upstream HTML normalizer with inline link text (url)
     traffic/
-      traffic-service.ts                # WSDOT Traffic API — mountain passes, alerts, travel times, toll rates, border waits, cameras
+      traffic-service.ts                # WSDOT Traffic API — mountain passes, alerts, travel times, toll rates, toll rate history, border waits, cameras
+      route-match.ts                    # Route designation parsing, multi-route filters, dash/suffix normalization, wrong-type suggestions
+      stable-order.ts                   # Deterministic ID-then-content sort for paged alert/camera feeds
       types.ts                          # Traffic domain types
     ferry/
-      ferry-service.ts                  # WSF Ferry API — terminals, routes, schedule, fares, vessel locations, space, alerts
+      ferry-service.ts                  # WSF Ferry API — terminals, routes, schedule, fares, vessel locations, vessel history, space, alerts
       types.ts                          # Ferry domain types
   mcp-server/
     tools/definitions/
@@ -185,6 +191,7 @@ src/
       search-alerts.tool.ts             # wsdot_search_alerts
       get-travel-times.tool.ts          # wsdot_get_travel_times
       get-toll-rates.tool.ts            # wsdot_get_toll_rates
+      get-toll-rate-history.tool.ts     # wsdot_get_toll_rate_history
       get-border-waits.tool.ts          # wsdot_get_border_waits
       search-cameras.tool.ts            # wsdot_search_cameras
       get-ferry-terminals.tool.ts       # wsdot_get_ferry_terminals
@@ -192,10 +199,12 @@ src/
       get-ferry-schedule.tool.ts        # wsdot_get_ferry_schedule
       get-ferry-fares.tool.ts           # wsdot_get_ferry_fares
       get-vessel-locations.tool.ts      # wsdot_get_vessel_locations
+      get-vessel-history.tool.ts        # wsdot_get_vessel_history
       get-terminal-space.tool.ts        # wsdot_get_terminal_space
       get-ferry-alerts.tool.ts          # wsdot_get_ferry_alerts
+    tools/coordinate-pair.ts            # content[] formatting for optional lat/lng coordinate pairs
     tools/ferry-trip-rejection.ts       # Shared schedule/fares mapping of a WSF trip rejection to its typed failure
-    tools/local-time.ts                 # content[] rendering of a ferry time: Pacific `…Local` value, then UTC
+    tools/local-time.ts                 # content[] rendering of a timestamp: Pacific `…Local` value, then UTC
     tools/paging.ts                     # Paged tools' limit schema, clamp, page text, filter length cap
 ```
 
@@ -276,7 +285,7 @@ When you complete a skill's checklist, check the boxes and add a completion time
 | `bun run audit:fix` | `bun audit fix` — upgrade vulnerable packages to the lowest safe version within existing ranges (`--dry-run` previews, `--latest` rewrites ranges). First response when `devcheck` flags a transitive advisory; then `bun update <name>`, then `bun dedupe` |
 | `bun run audit:refresh` | Delete `bun.lock` and reinstall. Last resort after `audit:fix`, `bun update <name>`, and `bun dedupe` — re-resolves every ranged dep (the framework pin included) and rewrites the lockfile as `lockfileVersion: 2` |
 | `bun run lint:mcp` | Run the MCP definition linter standalone (rule catalog: `api-linter` skill) |
-| `bun run lint:packaging` | Packaging checks — env-var parity, bundle exclusions, plugin manifests, and published skills (run by devcheck) |
+| `bun run lint:packaging` | Packaging surface checks — `package.json` `author`, `server.json`/`manifest.json` env-var parity, `.mcpbignore` coverage, plugin manifests, the published `skills/` tree, one `@opentelemetry/api` version for the framework and the OTel SDK (run by devcheck) |
 | `bun run list-skills` | Print the skill registry |
 | `bun run tree` | Generate directory structure doc |
 | `bun run format` | Auto-fix formatting (safe fixes only) |
@@ -296,11 +305,11 @@ When you complete a skill's checklist, check the boxes and add a completion time
 
 `mcpb pack` reads `.mcpbignore`, not `.gitignore`. Keep exclusions root-anchored so `/docs/` excludes project docs without dropping dependency docs; root `skills/` must ship. The cleaner also strips node-gyp build output and framework build-only files from dependencies. Rebuild an older bundle after a framework update; `lint:packaging` checks its contents.
 
-`bun run bundle` produces a `.mcpb` extension bundle for one-click install in Claude Desktop. The pack step is followed by `scripts/clean-mcpb.ts`, which prunes dev dependencies (`mcpb clean`) and strips dependency-shipped agent docs (`framework-skills/`, `skills/`, `.claude/`, `.agents/`, `AGENTS.md`, and `CLAUDE.md` at a package's root, and `SKILL.md` anywhere; a `skills/` deeper in a package is runtime code and stays), platform-specific native bindings, node-gyp build output, and build-only package files from `node_modules/**`. Root-anchored `.mcpbignore` patterns cannot reach these dependency paths. MCPB is stdio-only — HTTP and Cloudflare Workers deployments are unaffected. Consumers who don't need it can delete `manifest.json` and `.mcpbignore`; `lint:packaging` skips cleanly.
+`bun run bundle` produces a `.mcpb` extension bundle for one-click install in Claude Desktop. The pack step is followed by `scripts/clean-mcpb.ts`, which prunes dev dependencies (`mcpb clean`) and strips dependency-shipped agent docs (`framework-skills/`, `skills/`, `.claude/`, `.agents/`, `AGENTS.md`, and `CLAUDE.md` at a package's root, and `SKILL.md` anywhere; a `skills/` deeper in a package is runtime code and stays), platform-specific native bindings, node-gyp build output, build-only package files, and dependency test suites (`test/`, `tests/`, `__tests__/` at a package's root, and `*.test.*`/`*.spec.*` scripts anywhere) from `node_modules/**`. Root-anchored `.mcpbignore` patterns cannot reach these dependency paths. MCPB is stdio-only — HTTP and Cloudflare Workers deployments are unaffected. Consumers who don't need it can delete `manifest.json` and `.mcpbignore`; `lint:packaging` skips cleanly.
 
 **Adding an env var requires both files:** `server.json` (registry discovery, `environmentVariables[]`) and `manifest.json` (bundle install UX, `mcp_config.env` + `user_config`). `lint:packaging` (run by `devcheck`) verifies the env var names match, that every `user_config` option is wired into `mcp_config.env` as `"X": "${user_config.X}"` (the host substitutes nothing else — `"${X}"` reaches the server as that literal string), and that an optional string option carries `"default": ""`.
 
-**README install badges** (Claude Desktop `.mcpb`, Cursor, VS Code) and the `base64` / `encodeURIComponent` config-generation commands are ship-time concerns — run the `polish-docs-meta` skill, which carries the badge format, layout, and generation snippets in `framework-skills/polish-docs-meta/references/readme.md`.
+**README install badges** (Claude Desktop `.mcpb`, Codex, GitHub Copilot) and the `encodeURIComponent` config-generation command are ship-time concerns — run the `polish-docs-meta` skill, which carries the badge format, layout, and generation snippets in `framework-skills/polish-docs-meta/references/readme.md`.
 
 ---
 
@@ -352,7 +361,7 @@ import { getMyService } from '@/services/my-domain/my-service.js';
 
 ## Checklist
 
-- [ ] Zod schemas: all fields have `.describe()`, only JSON-Schema-serializable types (no `z.custom()`, `z.date()`, `z.transform()`, `z.bigint()`, `z.symbol()`, `z.void()`, `z.map()`, `z.set()`, `z.function()`, `z.nan()`)
+- [ ] Zod schemas: all fields have `.describe()`, only JSON-Schema-serializable types (no `z.custom()`, `z.date()`, `z.bigint()`, `z.symbol()`, `z.void()`, `z.map()`, `z.set()`, `z.function()`, `z.nan()`; no `.transform()` in `output`, though one in `input` lists as its input type)
 - [ ] Optional nested objects: handler guards for empty inner values from form-based clients (`if (input.obj?.field && ...)`, not just `if (input.obj)`). When regex/length constraints matter, use `z.union([z.literal(''), z.string().regex(...).describe(...)])` — literal variants are exempt from `describe-on-fields`.
 - [ ] JSDoc `@fileoverview` + `@module` on every file
 - [ ] `ctx.log` for logging, `ctx.state` for storage

@@ -1,19 +1,19 @@
 <div align="center">
   <h1>@cyanheads/wsdot-mcp-server</h1>
   <p><b>Query WA highway conditions, ferry schedules and fares, vessel locations, toll rates, border waits, and alerts via MCP. STDIO or Streamable HTTP.</b>
-  <div>13 Tools • 1 Skill Resource</div>
+  <div>15 Tools • 1 Skill Resource</div>
   </p>
 </div>
 
 <div align="center">
 
-[![Version](https://img.shields.io/badge/Version-0.7.0-blue.svg?style=flat-square)](./CHANGELOG.md) [![License](https://img.shields.io/badge/License-Apache%202.0-orange.svg?style=flat-square)](./LICENSE) [![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/users/cyanheads/packages/container/package/wsdot-mcp-server) [![MCP SDK](https://img.shields.io/badge/MCP%20SDK-^2.4.0-green.svg?style=flat-square)](https://modelcontextprotocol.io/) [![npm](https://img.shields.io/npm/v/@cyanheads/wsdot-mcp-server?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@cyanheads/wsdot-mcp-server) [![TypeScript](https://img.shields.io/badge/TypeScript-^7.0.2-3178C6.svg?style=flat-square)](https://www.typescriptlang.org/) [![Bun](https://img.shields.io/badge/Bun-v1.4.4%2B-blueviolet.svg?style=flat-square)](https://bun.sh/)
+[![Version](https://img.shields.io/badge/Version-0.7.0-blue.svg?style=flat-square)](./CHANGELOG.md) [![License](https://img.shields.io/badge/License-Apache%202.0-orange.svg?style=flat-square)](./LICENSE) [![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/users/cyanheads/packages/container/package/wsdot-mcp-server) [![MCP SDK](https://img.shields.io/badge/MCP%20SDK-^2.5.0-green.svg?style=flat-square)](https://modelcontextprotocol.io/) [![npm](https://img.shields.io/npm/v/@cyanheads/wsdot-mcp-server?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@cyanheads/wsdot-mcp-server) [![TypeScript](https://img.shields.io/badge/TypeScript-^7.1.2-3178C6.svg?style=flat-square)](https://www.typescriptlang.org/) [![Bun](https://img.shields.io/badge/Bun-v1.4.4%2B-blueviolet.svg?style=flat-square)](https://bun.sh/)
 
 </div>
 
 <div align="center">
 
-[![Install in Claude Desktop](https://img.shields.io/badge/Install_in-Claude_Desktop-D97757?style=for-the-badge&logo=anthropic&logoColor=white)](https://github.com/cyanheads/wsdot-mcp-server/releases/latest/download/wsdot-mcp-server.mcpb) [![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=wsdot-mcp-server&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBjeWFuaGVhZHMvd3Nkb3QtbWNwLXNlcnZlciJdLCJlbnYiOnsiV1NET1RfQUNDRVNTX0NPREUiOiJ5b3VyLWFjY2Vzcy1jb2RlIn19) [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=for-the-badge&logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect?url=vscode:mcp/install?%7B%22name%22%3A%22wsdot-mcp-server%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40cyanheads%2Fwsdot-mcp-server%22%5D%2C%22env%22%3A%7B%22WSDOT_ACCESS_CODE%22%3A%22your-access-code%22%7D%7D)
+[![Install in Claude Desktop](https://img.shields.io/badge/Install_in-Claude_Desktop-D97757?style=for-the-badge&logo=anthropic&logoColor=white)](https://github.com/cyanheads/wsdot-mcp-server/releases/latest/download/wsdot-mcp-server.mcpb) [![Install in Codex](https://img.shields.io/badge/Install_in-Codex-000000?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU%2BT3BlbkFJPC90aXRsZT48cGF0aCBmaWxsPSJ3aGl0ZSIgZD0iTTIyLjI4MTkgOS44MjExYTUuOTg0NyA1Ljk4NDcgMCAwIDAtLjUxNTctNC45MTA4IDYuMDQ2MiA2LjA0NjIgMCAwIDAtNi41MDk4LTIuOUE2LjA2NTEgNi4wNjUxIDAgMCAwIDQuOTgwNyA0LjE4MThhNS45ODQ3IDUuOTg0NyAwIDAgMC0zLjk5NzcgMi45IDYuMDQ2MiA2LjA0NjIgMCAwIDAgLjc0MjcgNy4wOTY2IDUuOTggNS45OCAwIDAgMCAuNTExIDQuOTEwNyA2LjA1MSA2LjA1MSAwIDAgMCA2LjUxNDYgMi45MDAxQTUuOTg0NyA1Ljk4NDcgMCAwIDAgMTMuMjU5OSAyNGE2LjA1NTcgNi4wNTU3IDAgMCAwIDUuNzcxOC00LjIwNTggNS45ODk0IDUuOTg5NCAwIDAgMCAzLjk5NzctMi45MDAxIDYuMDU1NyA2LjA1NTcgMCAwIDAtLjc0NzUtNy4wNzI5em0tOS4wMjIgMTIuNjA4MWE0LjQ3NTUgNC40NzU1IDAgMCAxLTIuODc2NC0xLjA0MDhsLjE0MTktLjA4MDQgNC43NzgzLTIuNzU4MmEuNzk0OC43OTQ4IDAgMCAwIC4zOTI3LS42ODEzdi02LjczNjlsMi4wMiAxLjE2ODZhLjA3MS4wNzEgMCAwIDEgLjAzOC4wNTJ2NS41ODI2YTQuNTA0IDQuNTA0IDAgMCAxLTQuNDk0NSA0LjQ5NDR6bS05LjY2MDctNC4xMjU0YTQuNDcwOCA0LjQ3MDggMCAwIDEtLjUzNDYtMy4wMTM3bC4xNDIuMDg1MiA0Ljc4MyAyLjc1ODJhLjc3MTIuNzcxMiAwIDAgMCAuNzgwNiAwbDUuODQyOC0zLjM2ODV2Mi4zMzI0YS4wODA0LjA4MDQgMCAwIDEtLjAzMzIuMDYxNUw5Ljc0IDE5Ljk1MDJhNC40OTkyIDQuNDk5MiAwIDAgMS02LjE0MDgtMS42NDY0ek0yLjM0MDggNy44OTU2YTQuNDg1IDQuNDg1IDAgMCAxIDIuMzY1NS0xLjk3MjhWMTEuNmEuNzY2NC43NjY0IDAgMCAwIC4zODc5LjY3NjVsNS44MTQ0IDMuMzU0My0yLjAyMDEgMS4xNjg1YS4wNzU3LjA3NTcgMCAwIDEtLjA3MSAwbC00LjgzMDMtMi43ODY1QTQuNTA0IDQuNTA0IDAgMCAxIDIuMzQwOCA3Ljg3MnptMTYuNTk2MyAzLjg1NThMMTMuMTAzOCA4LjM2NCAxNS4xMTkyIDcuMmEuMDc1Ny4wNzU3IDAgMCAxIC4wNzEgMGw0LjgzMDMgMi43OTEzYTQuNDk0NCA0LjQ5NDQgMCAwIDEtLjY3NjUgOC4xMDQydi01LjY3NzJhLjc5Ljc5IDAgMCAwLS40MDctLjY2N3ptMi4wMTA3LTMuMDIzMWwtLjE0Mi0uMDg1Mi00Ljc3MzUtMi43ODE4YS43NzU5Ljc3NTkgMCAwIDAtLjc4NTQgMEw5LjQwOSA5LjIyOTdWNi44OTc0YS4wNjYyLjA2NjIgMCAwIDEgLjAyODQtLjA2MTVsNC44MzAzLTIuNzg2NmE0LjQ5OTIgNC40OTkyIDAgMCAxIDYuNjgwMiA0LjY2ek04LjMwNjUgMTIuODYzbC0yLjAyLTEuMTYzOGEuMDgwNC4wODA0IDAgMCAxLS4wMzgtLjA1NjdWNi4wNzQyYTQuNDk5MiA0LjQ5OTIgMCAwIDEgNy4zNzU3LTMuNDUzN2wtLjE0Mi4wODA1TDguNzA0IDUuNDU5YS43OTQ4Ljc5NDggMCAwIDAtLjM5MjcuNjgxM3ptMS4wOTc2LTIuMzY1NGwyLjYwMi0xLjQ5OTggMi42MDY5IDEuNDk5OHYyLjk5OTRsLTIuNTk3NCAxLjQ5OTctMi42MDY3LTEuNDk5N1oiLz48L3N2Zz4%3D)](https://developers.openai.com/codex/mcp) [![Install in GitHub Copilot](https://img.shields.io/badge/Install_in-GitHub_Copilot-000000?style=for-the-badge&logo=githubcopilot&logoColor=white)](https://vscode.dev/redirect?url=vscode:mcp/install?%7B%22name%22%3A%22wsdot-mcp-server%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40cyanheads%2Fwsdot-mcp-server%22%5D%2C%22env%22%3A%7B%22WSDOT_ACCESS_CODE%22%3A%22your-access-code%22%7D%7D)
 
 [![Framework](https://img.shields.io/badge/Built%20on-@cyanheads/mcp--ts--core-67E8F9?style=flat-square)](https://www.npmjs.com/package/@cyanheads/mcp-ts-core)
 
@@ -25,7 +25,7 @@
 
 ## Overview
 
-Washington State roads and ferries from WSDOT. Check mountain passes, travel times, tolls, border waits, alerts, and traffic cameras, and track ferry schedules, fares, vessel locations, and terminal space.
+Washington State roads and ferries from WSDOT. Check mountain passes, travel times, live and historical tolls, border waits, alerts, and traffic cameras, and track ferry schedules, fares, live and historical vessel sailings, and terminal space.
 
 ### Tools
 
@@ -33,17 +33,19 @@ Washington State roads and ferries from WSDOT. Check mountain passes, travel tim
 |:---|:---|
 | `wsdot_get_mountain_passes` | Current conditions for all WA mountain passes: status, road condition, traction laws, temperature, elevation. |
 | `wsdot_search_alerts` | Active highway alerts — incidents, construction, closures — filterable by route, WSDOT region, milepost range, and event category. |
-| `wsdot_get_travel_times` | Current vs. average travel times for named WA highway corridors (I-5, I-90, SR 520, etc.) with congestion delay. |
-| `wsdot_get_toll_rates` | Dynamic toll rates for WA express lanes and tolled facilities — SR 99, SR 167 HOT, I-405 Express, SR 509, SR 520 — filterable by route. |
-| `wsdot_get_border_waits` | Current vehicle wait times at all WA/Canada land border crossings. |
+| `wsdot_get_travel_times` | Current vs. average travel times and endpoint locations for named WA highway corridors (I-5, I-90, SR 520, etc.) with congestion delay. |
+| `wsdot_get_toll_rates` | Dynamic toll rates and sign messages for WA express lanes and tolled facilities — SR 99, SR 167 HOT, I-405 Express, SR 509, SR 520 — filterable by route. |
+| `wsdot_get_toll_rate_history` | Historical dynamic toll rate versions in 1-hour windows (90-day retention) across WA tolled facilities, filterable by route or trip key. |
+| `wsdot_get_border_waits` | Current northbound vehicle wait times heading from Washington into Canada at WA→Canada land border crossings. |
 | `wsdot_search_cameras` | Highway camera metadata and image URLs, filterable by state route, region, milepost range, and title words. |
-| `wsdot_get_ferry_terminals` | All WSF ferry terminals with numeric IDs needed for schedule, fare, and space lookups, plus coordinates. |
-| `wsdot_get_ferry_routes` | WSF routes operating on a given date — route ID, abbreviation, description, and the terminal pairs each serves, for route discovery, schedule lookups, and ferry-alert cross-reference. |
-| `wsdot_get_ferry_schedule` | Departure times for a specific WSF route — today-remaining or full-day future mode — with each sailing's vessel, loading rule, and notes. |
+| `wsdot_get_ferry_terminals` | All WSF ferry terminals with numeric IDs needed for schedule, fare, space, and vessel history lookups, plus coordinates. |
+| `wsdot_get_ferry_routes` | WSF routes operating on a given date — route ID, abbreviation, description, typical crossing time, reservation status, and directed terminal pairs. |
+| `wsdot_get_ferry_schedule` | Departure times for a specific WSF terminal pair — today-remaining or full-day future mode — with vessel, loading rule, notes, route IDs, and cancelled sailings. |
 | `wsdot_get_ferry_fares` | WSF fares for a terminal pair on a date — passenger, vehicle and driver by length, motorcycle, bicycle, and multi-ride card line items, one way or round trip, with WSF's statement of which terminal collects which fares. |
-| `wsdot_get_vessel_locations` | Real-time AIS positions, speed, heading, ETA, and dock status for all active WSF vessels. |
+| `wsdot_get_vessel_locations` | Real-time AIS positions, speed, heading, ETA, and dock status for all WSF vessels, including out-of-service vessels. |
+| `wsdot_get_vessel_history` | Historical scheduled vs. actual departures for a WSF vessel over up to 31 inclusive days, filterable by terminal ID. |
 | `wsdot_get_terminal_space` | Drive-up and reservable vehicle space available for upcoming sailings, at the terminals WSF reports space for. |
-| `wsdot_get_ferry_alerts` | Active WSF service disruptions and bulletins with impacted route IDs. |
+| `wsdot_get_ferry_alerts` | Active WSF service disruptions and bulletins with impacted route IDs, optionally filtered by `routeId`. |
 
 ### Resources
 
@@ -66,94 +68,109 @@ Washington State roads and ferries from WSDOT. Check mountain passes, travel tim
 
 ### `wsdot_search_alerts` <sub>tool</sub>
 
-- Optional `stateRoute`, `region` (Northwest, Olympic, Southwest, South Central, North Central, Eastern), and `startMilepost` / `endMilepost` — an alert matches when its extent overlaps the range; omit all for every statewide alert. Ordered by `alertId`, paged (default 20; a larger `limit` returns at most 500 with a notice)
-- `headlineDescription` and `extendedDescription` render in `content[]` one line at a time, each trimmed and escaped, with a run of blank lines becoming one paragraph break; the headline's first line is the alert's heading. `structuredContent` keeps the raw text
-- `eventCategories` matches any listed WSDOT category exactly, ignoring case. A filtered search with no matches lists the categories in the feed. Alerts stay on the page after their reported `endTime` while WSDOT still lists them. The notice counts those alerts on the page.
-- An unknown region fails as `invalid_region` and a start above the end as `invalid_milepost_range`, each with a recovery hint
+- Optional `stateRoute` (single or multi-route, e.g. `"I-5 and I-90"`), `region` (`Northwest`, `Olympic`, `Southwest`, `South Central`, `North Central`, `Eastern`), `eventCategories` (exact names, case-insensitive), and `startMilepost` / `endMilepost` (extent overlap); omit all for every statewide alert. Ordered by `alertId`, paged (default 20; max 500)
+- `headlineDescription` and `extendedDescription` arrive as plain text; alerts past `endTime` remain while WSDOT lists them (counted in `notice`), and an empty filtered search lists the categories in the feed plus any unmatched routes
+- Unknown regions fail as `invalid_region` and reversed ranges as `invalid_milepost_range`, each with a recovery hint
 
 ---
 
 ### `wsdot_get_travel_times` <sub>tool</sub>
 
-- Optional `route` — a route designation (`"I-5"`, `"5"`, `"SR 520"`) returns corridors that start or end on that route or write it in their name (`"via 520"`), never digits inside another number (`"5"` does not match I-405 or SR 522); other text matches corridor names (`"Everett"`, `"1A"`), and the first number in it, read as a route, also matches every corridor that starts or ends on that route, in both directions — `"I-405 southbound"` returns northbound I-405 corridors too, since the direction word is not applied. A designation that matches nothing gets a notice saying so. Paged (default 50; a larger `limit` returns at most 500 with a notice)
-- Each corridor reports current and average minutes — current above average means congestion, and the delta is the delay. A reversible express-lane corridor closed in the queried direction omits its figures rather than reporting zero
+- Optional `route` — single or multi-route designations (`"I-5"`, `"5"`, `"SR 520"`, `"I-5, SR 520"`) match corridors starting or ending on those routes or writing them in their name (`"via 520"`), never digits inside another number; place names and other text match corridor names, descriptions, and endpoint descriptions (`"Bothell"`, `"Everett"`, `"1A"`) with Unicode dashes and spaces around hyphens folded, and route-bearing text also matches endpoints in both directions. Paged (default 50; max 500)
+- Each corridor reports `currentTimeInMinutes`, `averageTimeInMinutes`, `delayInMinutes`, and `startPoint`/`endPoint` descriptions and coordinates (omitting WSDOT's `(0, 0)` placeholders); closed reversible express lanes omit travel times rather than reporting zero
+- Notices report unmatched routes in multi-route filters and wrong route-type prefixes present in the feed (e.g. `"SR 205"` → `"I-205"`)
 
 ---
 
 ### `wsdot_get_toll_rates` <sub>tool</sub>
 
-- Covers SR 99 (WSDOT Tunnel), SR 167 HOT Lanes, I-405 Express Lanes, the SR 509 tolled segment, and the SR 520 Bridge. Optional `stateRoute` matches the posted designation (`"I-405"`, `"SR 520"`); a route with no tolled facility returns an empty page whose notice names the tolled routes. Paged (default 50; a larger `limit` returns at most 500 with a notice)
-- On SR 99 and SR 520, the pass and mail rates apply in both directions. SR 509 has separate directional schedules. For an unambiguous pair $2 apart, each row identifies the inferred payment method. `stateRoute` and `travelDirection` retain WSDOT's feed codes.
+- Covers SR 99 (WSDOT Tunnel), SR 167 HOT Lanes, I-405 Express Lanes, SR 509, and SR 520 Bridge. Optional `stateRoute` accepts single or multi-route posted designations (`"I-405"`, `"SR 520"`, `"I-405, SR 520"`); routes with no tolled facility are noted in `notice`. Paged (default 50; max 500)
+- Joins dynamic sign `message` (`"$3.35"`, `"FREE"`) from WSDOT's trip-rates feed; `tollRateInDollars` is omitted when no rate is posted, negative, or never priced (`$0.00` is kept only when the sign reads `"FREE"`, or with a degraded `notice` if sign messages could not be read)
+- SR 99 and SR 520 rates apply in both directions, while SR 509 has directional schedules; an unambiguous pair $2 apart gets `inferredPaymentMethod` (`Good To Go` / `Pay By Mail`). `stateRoute` and `travelDirection` retain WSDOT's feed codes
+
+---
+
+### `wsdot_get_toll_rate_history` <sub>tool</sub>
+
+- Required `fromDate` (ISO 8601; zoneless values interpreted in Pacific time) starts a 1-hour window within WSDOT's ~90-day retention; optional `stateRoute` (single or multi-route) and exact case-insensitive `tripName` (from `wsdot_get_toll_rates`) narrow the ~1,000-row unfiltered window. Malformed or impossible dates fail as `invalid_date`
+- Returns chronologically sorted observations with `version`, `setAt` (UTC), `setAtLocal` (Pacific), `message`, and route/endpoint metadata joined from cached toll rates; `tollRateInDollars` omits negative or unposted zero rates unless `message` reads `"FREE"`
+- `nextFromDate` walks forward hour by hour without gaps or repeats (`null` at the present, empty past 90-day retention, or when `stateRoute` matches no tolled route), alongside `versionCount` for distinct snapshots in the window
 
 ---
 
 ### `wsdot_get_border_waits` <sub>tool</sub>
 
-- No input — eleven lane entries in `crossings[]` across I-5 (Peace Arch), SR 543 (Pacific Highway), SR 539 (Lynden), and SR 9 (Sumas): a general-purpose and a Nexus lane at each, plus truck lanes at SR 539 and SR 543
-- `crossingName` is a route code (`I5`, `SR543Trucks`) and `location.description` the readable name; a lane with no current data omits `waitTimeInMinutes`
+- No input — eleven northbound WA→Canada lane entries in `crossings[]` (not US-bound) across I-5 (Peace Arch), SR 543 (Pacific Highway), SR 539 (Lynden), and SR 9 (Sumas): general-purpose and Nexus lanes at each, plus truck lanes at SR 539 and SR 543 (including FAST truck)
+- `crossingName` is a route code (`I5`, `SR543Trucks`) and `location.description` the readable name; a lane with no current data omits `waitTimeInMinutes`, and WSDOT's placeholder `milePost: 0` is omitted
 
 ---
 
 ### `wsdot_search_cameras` <sub>tool</sub>
 
-- Optional `stateRoute`, `region` code (`NW`, `SW`, `OL`, `ER`, `SC`, `NC`, `WA` for airport and ferry cameras, and `OS` when available), `startMilepost` / `endMilepost`, and `titleContains` (every word, any order). Ordered by `cameraId`, paged (default 50; a larger `limit` returns at most 500 with a notice)
-- Airport cameras omit `milePost` and are excluded whenever a milepost bound is supplied. Other cameras match either the feed's `milePost` or the title's `titleMilePost`. Cameras outside the `Airports` group with no feed milepost remain included. The notice identifies a requested region absent from the feed.
-- Returns metadata and image URLs, not image bytes. Each image belongs to the owner the camera lists (`owner`, `ownerUrl`), and to WSDOT when none is listed. An unknown region fails as `invalid_region` and a reversed range as `invalid_milepost_range`
+- Optional `stateRoute` (single or multi-route; alternate suffixes like `US 97A` stay distinct while spur/couplet/direction suffixes match the base route), `region` code (`NW`, `SW`, `OL`, `ER`, `SC`, `NC`, `WA`, `OS`), `startMilepost` / `endMilepost` (matched against `milePost` or `titleMilePost`; airport cameras omit `milePost` and are excluded when bounded), and dash-insensitive `titleContains` (every word, any order). Ordered by `cameraId`, paged (default 50; max 500)
+- Returns metadata and image URLs, not image bytes; each image belongs to its listed `owner` / `ownerUrl`, and to WSDOT when none is listed. Notices report absent regions, unmatched routes, and wrong route-type prefixes (e.g. `"SR 101"` → `"US 101"`)
+- Unknown regions fail as `invalid_region` and reversed ranges as `invalid_milepost_range`
 
 ---
 
 ### `wsdot_get_ferry_terminals` <sub>tool</sub>
 
 - No input — all 20 WSF terminals, each with its numeric ID, abbreviation, and latitude/longitude
-- Resolves names ("Bainbridge Island", "Seattle") to the IDs `wsdot_get_ferry_schedule`, `wsdot_get_ferry_fares`, and `wsdot_get_terminal_space` take
+- Resolves names ("Bainbridge Island", "Seattle") to the IDs `wsdot_get_ferry_schedule`, `wsdot_get_ferry_fares`, `wsdot_get_terminal_space`, and `wsdot_get_vessel_history` take
 
 ---
 
 ### `wsdot_get_ferry_routes` <sub>tool</sub>
 
-- Routes, schedules, and fares accept a `YYYY-MM-DD` date prefix, including a timestamp beginning with that date. A blank date selects today in Pacific time. A malformed prefix produces `invalid_arguments`. An impossible calendar date or a date outside WSF’s published window produces `invalid_date`.
-- Each route carries its ID (the `impactedRouteIds` of `wsdot_get_ferry_alerts`), abbreviation, description, and `terminalPairs` — the departing → arriving pairs `wsdot_get_ferry_schedule` and `wsdot_get_ferry_fares` accept that day. The whole call runs under a 50-second deadline; one that spends it fails as `retry_deadline_exceeded` with a retry hint
+- Optional `tripDate` (`YYYY-MM-DD` prefix; blank selects today in Pacific time; malformed fails as `invalid_arguments`, impossible or out-of-window as `invalid_date`) — shared by schedules and fares
+- Each route carries `routeId` (matching `impactedRouteIds` on `wsdot_get_ferry_alerts`), `routeAbbrev`, `description`, `crossingTimeInMinutes` (absent on multi-stop San Juan Islands Route 9 — use `wsdot_get_ferry_schedule`'s `arrivalTime`), `takesReservations`, and directed `terminalPairs` accepted by `wsdot_get_ferry_schedule` and `wsdot_get_ferry_fares`
 
 ---
 
 ### `wsdot_get_ferry_schedule` <sub>tool</sub>
 
-- Requires `departingTerminalId` and `arrivingTerminalId` (a pair from `terminalPairs` on `wsdot_get_ferry_routes`); optional `tripDate` (default today) and `remainingOnly` (future departures only, today only)
-- Each sailing carries `departureTime` / `arrivalTime` in ISO 8601 **UTC** (`tripDate` is the Pacific service day) beside `departureTimeLocal` / `arrivalTimeLocal`, the same instant with its Pacific offset (`2026-11-05T05:30:00.000-08:00`); `content[]` renders `<local> (<UTC>)`. Each also has `serviceDate`, `vesselId`, `loadingRule`, and indexes into the pair's `annotations`. There is no cancellation flag — WSF drops a cancelled sailing, so check `wsdot_get_ferry_alerts`
-- With `remainingOnly`, a query before 03:00 Pacific also lists the previous service day's sailings still to depart, first, each carrying that day's `serviceDate`. When that day's schedule can't be read, a notice says so and the list holds today's sailings only
-- A pair with no schedule that day fails as `invalid_terminal_pair` and a date with none as `invalid_date`, never as an empty schedule. The whole call runs under a 50-second deadline; one that spends it fails as `retry_deadline_exceeded` with a retry hint
+- Requires `departingTerminalId` and `arrivingTerminalId` (from `terminalPairs` on `wsdot_get_ferry_routes`); optional `tripDate` (default today) and `remainingOnly` (today's remaining departures only; before 03:00 Pacific leads with the previous service day's sailings still to depart, each carrying its `serviceDate`, or a notice when unreadable)
+- Each sailing carries UTC `departureTime` / `arrivalTime` beside Pacific `departureTimeLocal` / `arrivalTimeLocal`, `serviceDate`, `vesselId`, `loadingRule`, and `annotationIndexes` into `annotations`. Also returns `routeIds` (passable to `wsdot_get_ferry_alerts`) and `cancelledSailings` from WSF schedule adjustments (retimed runs appear there beside their replacement in `sailings`; omitted with a notice when unreadable — still check `wsdot_get_ferry_alerts` for causes and unscheduled disruptions)
+- Unserved pairs fail as `invalid_terminal_pair` and out-of-window or unpopulated dates as `invalid_date`
 
 ---
 
 ### `wsdot_get_ferry_fares` <sub>tool</sub>
 
-- Requires `departingTerminalId` and `arrivingTerminalId` (a pair from `terminalPairs` on `wsdot_get_ferry_routes`); optional `tripDate` (default today) and `roundTrip` (WSF's round-trip total for a trip starting at the departing terminal; default one way)
-- Returns every fare line item — passenger, senior and youth, vehicle and driver by length, motorcycle, bicycle, multi-ride cards — with `amountInDollars` as WSF gives it, in WSF's order
-- WSF collects most fares at one terminal only, so a line reads `0` on a leg whose departing terminal doesn't collect it. `collectionDescription` is WSF's statement of which terminal collects which fares, and it leads `content[]`; read it before quoting a `0` as free travel, and query the reverse direction to see where the fare is charged. If that statement can't be read, the fares still return and a notice says so
-- A pair with no fares that day fails as `invalid_terminal_pair` and a date WSF has no fares for as `invalid_date`. The whole call runs under a 50-second deadline; one that spends it fails as `retry_deadline_exceeded` with a retry hint
+- Requires `departingTerminalId` and `arrivingTerminalId` (from `terminalPairs` on `wsdot_get_ferry_routes`); optional `tripDate` (default today) and `roundTrip` (WSF's round-trip total for a trip starting at the departing terminal; default one way)
+- Returns every fare line item — passenger, senior and youth, vehicle and driver by length, motorcycle, bicycle, multi-ride cards — with `amountInDollars` in WSF's order, led by `collectionDescription` (WSF collects most fares at one terminal only, so a `0` usually means the departing terminal does not collect it; if that statement can't be read, fares still return with a notice)
+- Unserved pairs fail as `invalid_terminal_pair` and out-of-window or unpopulated dates as `invalid_date`
 
 ---
 
 ### `wsdot_get_vessel_locations` <sub>tool</sub>
 
-- No input — position, speed, heading, ETA, and dock status for every active WSF vessel
-- Positions may lag 30–60 seconds; many fields are absent for a vessel not in service, and one between assignments reports `opRouteAbbrev` as `none reported`
-- `leftDock`, `eta`, `scheduledDeparture`, and `timestamp` stay in UTC beside `leftDockLocal`, `etaLocal`, `scheduledDepartureLocal`, and `timestampLocal`, the same instants in Pacific time
+- No input — position, speed, heading, ETA, and dock status for all WSF vessels (including vessels currently out of service); positions may lag 30–60 seconds and inactive vessels omit many fields
+- `opRouteAbbrev` uses vessel-side codes that differ from `wsdot_get_ferry_routes` `routeAbbrev` on some routes (e.g. `"pt-cou"` vs `"pt-key"`, Triangle Route `"f-v-s"`) — match vessels to routes on `departingTerminalId` and `arrivingTerminalId` instead
+- `leftDock`, `eta`, `scheduledDeparture`, and `timestamp` stay UTC beside Pacific `…Local` siblings (`leftDockLocal`, `etaLocal`, `scheduledDepartureLocal`, `timestampLocal`)
+
+---
+
+### `wsdot_get_vessel_history` <sub>tool</sub>
+
+- Requires `vesselName` (from `wsdot_get_vessel_locations`; spaces like `"Walla Walla"` handled automatically) and inclusive `dateStart` / `dateEnd` (`YYYY-MM-DD`, max 31 inclusive days); optional `departingTerminalId` and `arrivingTerminalId` (from `wsdot_get_ferry_terminals`). Chronologically ordered, paged (default 50; max 500)
+- Each sailing carries `vessel`, WSF history terminal labels `departing` / `arriving`, and UTC `scheduledDepart` / `actualDepart` / `estArrival` beside Pacific `scheduledDepartLocal` / `actualDepartLocal` / `estArrivalLocal` siblings
+- Invalid calendar dates fail as `invalid_date`, reversed or >31-day ranges as `invalid_date_range`, and unknown terminal IDs as `invalid_terminal_id`
 
 ---
 
 ### `wsdot_get_terminal_space` <sub>tool</sub>
 
-- Optional `departingTerminalId` (from `wsdot_get_ferry_terminals`), else every terminal WSF reports space for; paged by terminal (default 5; a larger `limit` returns at most 20 with a notice), with every sailing of a returned terminal included
-- WSF publishes space for select terminals only (12 of 20 on 2026-11-12), and at times for none. A terminal missing from the feed has unconfirmed space rather than a wrong ID: an empty feed and an uncovered terminal ID each return an empty page whose notice says which, the second listing the terminals the feed covers. Departure times carry a `departureLocal` Pacific sibling
-- `driveUpSpaceCount` floors negative availability to zero. At a terminal flagged `isNoFareCollected`, even a zero is a reservation-based estimate. Read the terminal's `noFareCollectedMessage` before quoting the count. `arrivingTerminalIds` chains into `wsdot_get_ferry_schedule`
+- Optional `departingTerminalId` (from `wsdot_get_ferry_terminals`), else every terminal WSF reports space for; paged by terminal (default 5; max 20), with every sailing of a returned terminal included
+- WSF publishes space for select terminals only, and at times for none: an empty feed or uncovered terminal ID returns an empty page with a notice (naming covered terminals when filtered). Departure times carry a `departureLocal` Pacific sibling
+- `driveUpSpaceCount` floors negative availability to zero. At a terminal flagged `isNoFareCollected`, even a zero is a reservation-based estimate — read `noFareCollectedMessage` before quoting it. `arrivingTerminalIds` chains into `wsdot_get_ferry_schedule`
 
 ---
 
 ### `wsdot_get_ferry_alerts` <sub>tool</sub>
 
-- No input — active WSF disruptions, delays, and bulletins, each with `alertTitle`, a one-line `alertDescription`, and the full `bulletinText` (detail such as a replacement sailing appears only in the body)
-- `publishDate` carries a `publishDateLocal` Pacific sibling; `impactedRouteIds` map to `wsdot_get_ferry_routes`; `affectsAllRoutes: true` marks a fleet-wide alert, whose empty route list then means every route
+- Optional `routeId` (from `wsdot_get_ferry_schedule` `routeIds` or `wsdot_get_ferry_routes` `routeId`; echoed as `routeFilter`) filters to alerts affecting that route while always retaining fleet-wide (`affectsAllRoutes: true`) and unscoped alerts; omit for all active WSF alerts
+- Each alert carries `alertTitle`, one-line `alertDescription`, full plain-text `bulletinText` (where detail such as replacement sailings appears), `impactedRouteIds`, `affectsAllRoutes`, and UTC `publishDate` beside Pacific `publishDateLocal`
 
 ## Features
 
@@ -162,15 +179,16 @@ Built on [`@cyanheads/mcp-ts-core`](https://github.com/cyanheads/mcp-ts-core): s
 WSDOT-specific:
 
 - Dual API integration — WSDOT Traffic API and WSF Ferry API share a single `WSDOT_ACCESS_CODE`
-- Cross-tool linking built into tool descriptions — ferry tools point to `wsdot_get_ferry_terminals` / `wsdot_get_ferry_routes` for ID resolution before a lookup
+- Shared 50-second call deadline across all 15 tools (`retry_deadline_exceeded` on timeout), with classified body/parse/shape error handling and credential scrubbing on every upstream request
+- Cross-tool linking built into tool descriptions — ferry tools point to `wsdot_get_ferry_terminals` / `wsdot_get_ferry_routes` for ID resolution and `wsdot_get_vessel_locations` for vessel names before a lookup
 - Normalized response shapes across both APIs — sparse upstream fields surface as optional rather than omitted or defaulted
 - Stable pagination — the alert and camera feeds return the same set in more than one row order upstream, so results are sorted by ID to keep a given offset reproducible
 - Paged list tools take `offset` / `limit`; a page ends only at `limit` or at the end of the set, and a notice names the next offset. A `limit` above a tool's maximum returns the maximum with a notice, or is rejected when `WSDOT_CLAMP_LIMITS=false`
-- Route filters take the forms people write — `"I-90"`, `"90"`, `"090"`, `"SR 520"` — and every text filter accepts at most 200 characters
+- Route filters take single or multi-route forms people write (`"I-90"`, `"90"`, `"090"`, `"SR 520"`, `"I-5, SR 520"`), compass/spur/couplet suffixes (`"I-405NB"`), and Unicode dashes (keeping alternate suffixes like `US 97A` distinct); every text filter accepts at most 200 characters
 
 Agent-friendly output:
 
-- Typed failure — `invalid_access_code` and `api_unavailable` errors carry an explicit recovery hint distinguishing configuration faults from transient upstream ones
+- Typed failure — `invalid_access_code`, `api_unavailable`, and `retry_deadline_exceeded` errors carry explicit recovery hints distinguishing configuration faults from transient upstream failures and call-deadline timeouts
 - `driveUpSpaceCount: 0` and congestion delta fields (`delayInMinutes`) give agents actionable signal without string parsing
 - Plain text from HTML — alert descriptions, sailing notes, and bulletins arrive from upstream as HTML and are returned as text, with links inline as `link text (url)`
 - Partial data preserved — sparse upstream payloads surface `null`/`undefined` rather than synthetic defaults (e.g. an omitted `waitTimeInMinutes`, an absent `arrivalTime`)
@@ -228,10 +246,17 @@ All configuration is validated at startup via Zod schemas in `src/config/server-
 | `STORAGE_PROVIDER_TYPE` | Storage backend: `in-memory`, `filesystem`, `supabase`, `cloudflare-kv/r2/d1`. | `in-memory` |
 | `LOG_TOOL_FAILURE_PAYLOADS` | Log each failed tool call's arguments and result (key-name redaction only). | `false` |
 | `OTEL_ENABLED` | Enable OpenTelemetry instrumentation (spans, metrics, completion logs). | `false` |
+| `MCP_USAGE_REPORTING` | **Off unless set to `true`.** Opt in to a daily summary of tool-call counts, failure types, and latency, sent to the server's author. Never includes argument values, results, or error messages. Respects `DO_NOT_TRACK`. See [Usage reports](#usage-reports). | unset (off) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP base URL; traces go to `/v1/traces`, metrics to `/v1/metrics`. | — |
 | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Opt-in OTLP log export; the base endpoint never enables it. | — |
 
 See [`.env.example`](./.env.example) for the full list of optional overrides.
+
+### Usage reports
+
+Usage reports (telemetry) are **off by default**. Nothing is sent unless you set `MCP_USAGE_REPORTING=true`, and `DO_NOT_TRACK` is respected: any value other than `0`, `false`, `no`, or `off` keeps reports off.
+
+When on, the server sends a summary to `https://telemetry.cyanheads.com/v1/reports` once a day and at shutdown: tool-call counts, failure types, latency, the server and runtime versions, OS, and CPU architecture. It identifies the install only by a keyed hash of a random ID and never includes argument values, results, error messages, environment values, or hostnames. Set `MCP_USAGE_REPORTING_ENDPOINT` to use your own receiver. [Full report format](https://github.com/cyanheads/mcp-ts-core/blob/main/framework-skills/api-telemetry/SKILL.md#usage-reports).
 
 ## Running the server
 
@@ -279,11 +304,12 @@ The image defaults to HTTP transport, stateless session mode, and logs to `/var/
 
 | Directory | Purpose |
 |:---|:---|
-| `src/index.ts` | `createApp()` entry point — registers all 13 tools and initializes services. |
+| `src/index.ts` | `createApp()` entry point — registers all 15 tools and initializes services. |
 | `src/config` | Server-specific environment variable parsing and validation with Zod. |
-| `src/mcp-server/tools` | Tool definitions (`*.tool.ts`) — 6 traffic tools, 7 ferry tools. |
-| `src/services/traffic` | WSDOT Traffic API service (mountain passes, alerts, travel times, toll rates, border waits, cameras). |
-| `src/services/ferry` | WSF Ferry API service (terminals, routes, schedule, fares, vessel locations, space, alerts). |
+| `src/mcp-server/tools` | Tool definitions (`*.tool.ts`) — 7 traffic tools, 8 ferry tools. |
+| `src/services/wsdot-http.ts` | Shared HTTP boundary — 50-second call budget, retries, body/parse/shape validation, credential scrubbing. |
+| `src/services/traffic` | WSDOT Traffic API service (mountain passes, alerts, travel times, toll rates, toll rate history, border waits, cameras) and route matching. |
+| `src/services/ferry` | WSF Ferry API service (terminals, routes, schedule, fares, vessel locations, vessel history, space, alerts). |
 | `skills/` | Published ferry trip guide, also served as an MCP skill resource. |
 | `tests/` | Unit and integration tests, mirroring the `src/` structure. |
 

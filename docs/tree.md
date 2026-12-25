@@ -1,6 +1,6 @@
 # wsdot-mcp-server - Directory Structure
 
-Generated on: 2026-11-28 00:54:23
+Generated on: 2026-12-25 09:39:14
 
 ```text
 wsdot-mcp-server/
@@ -164,8 +164,10 @@ wsdot-mcp-server/
 │   │       │   ├── get-ferry-terminals.tool.ts
 │   │       │   ├── get-mountain-passes.tool.ts
 │   │       │   ├── get-terminal-space.tool.ts
+│   │       │   ├── get-toll-rate-history.tool.ts
 │   │       │   ├── get-toll-rates.tool.ts
 │   │       │   ├── get-travel-times.tool.ts
+│   │       │   ├── get-vessel-history.tool.ts
 │   │       │   ├── get-vessel-locations.tool.ts
 │   │       │   ├── index.ts
 │   │       │   ├── search-alerts.tool.ts
@@ -192,6 +194,10 @@ wsdot-mcp-server/
 │   ├── config/
 │   │   └── server-config.test.ts
 │   ├── fixtures/
+│   │   ├── wsdot-tolls/
+│   │   │   ├── get-toll-rates.json
+│   │   │   ├── get-toll-trip-rates.json
+│   │   │   └── trip-rates-history-15m.json
 │   │   ├── wsf-fares/
 │   │   │   ├── farelineitems-1-10-oneway.json
 │   │   │   ├── farelineitems-1-10-roundtrip.json
@@ -199,6 +205,15 @@ wsdot-mcp-server/
 │   │   │   ├── farelineitems-3-7-oneway.json
 │   │   │   ├── farelineitems-7-3-oneway.json
 │   │   │   └── farelineitems-7-3-roundtrip.json
+│   │   ├── wsf-ferry/
+│   │   │   ├── alerts-2026-12-25.json
+│   │   │   ├── routedetails-2026-12-25.json
+│   │   │   ├── schedule-2026-12-29-20-22.json
+│   │   │   ├── schedule-2027-01-18-1-15.json
+│   │   │   ├── scheduletoday-2026-12-25-16-21.json
+│   │   │   ├── timeadj-2026-12-25.json
+│   │   │   ├── vesselhistory-chelan-sample.json
+│   │   │   └── vesselhistory-wenatchee-sample.json
 │   │   └── wsf-schedule/
 │   │       ├── schedule-2026-11-11-7-3.json
 │   │       ├── schedule-2026-11-13-22-20.json
@@ -211,6 +226,7 @@ wsdot-mcp-server/
 │   │   ├── pagination.ts
 │   │   ├── timing.ts
 │   │   ├── wsf-fares.ts
+│   │   ├── wsf-ferry.ts
 │   │   └── wsf-schedule.ts
 │   ├── prompts/
 │   ├── resources/
@@ -225,7 +241,8 @@ wsdot-mcp-server/
 │   │   ├── stable-order.test.ts
 │   │   ├── text-field.test.ts
 │   │   ├── traffic-service.test.ts
-│   │   └── wcf-date.test.ts
+│   │   ├── wcf-date.test.ts
+│   │   └── wsdot-http.test.ts
 │   └── tools/
 │       ├── blank-string-wire.test.ts
 │       ├── coordinate-pair.test.ts
@@ -237,10 +254,12 @@ wsdot-mcp-server/
 │       ├── local-time.test.ts
 │       ├── markdown-parity.test.ts
 │       ├── paging.test.ts
+│       ├── toll-rate-history.test.ts
 │       ├── toll-wire.test.ts
 │       ├── traffic-filters-upstream.test.ts
 │       ├── traffic-paging.test.ts
-│       └── traffic-tools.test.ts
+│       ├── traffic-tools.test.ts
+│       └── vessel-history.test.ts
 ├── .dockerignore
 ├── .env.example
 ├── .gitattributes
@@ -264,6 +283,7 @@ wsdot-mcp-server/
 ├── server.json
 ├── tsconfig.build.json
 ├── tsconfig.json
+├── tsconfig.scripts.json
 └── vitest.config.ts
 ```
 
